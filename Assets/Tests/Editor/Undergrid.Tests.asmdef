@@ -1,0 +1,6 @@
+{
+    "name": "Undergrid.Tests",
+    "references": ["Undergrid.Rules"],
+    "includePlatforms": ["Editor"],
+    "optionalUnityReferences": ["TestAssemblies"]
+}
