@@ -24,6 +24,20 @@ namespace Undergrid.Tests
         }
 
         [Test]
+        public void FragmentAndHoldAreSoldTogetherAtStation()
+        {
+            var sortie = new Sortie(1, 1);
+            sortie.TryLeave();
+            sortie.TryMine(6, 3);
+            sortie.Board();
+            Assert.AreEqual(0, sortie.Sell(false, 18));
+            Assert.AreEqual(24, sortie.Sell(true, 18));
+            Assert.AreEqual(0, sortie.HoldCount);
+            Assert.AreEqual(24, sortie.Credits);
+            Assert.AreEqual(0, sortie.Sell(true));
+        }
+
+        [Test]
         public void RejectsExcessOreWithoutChargingAndReservesHoldSpace()
         {
             var sortie = new Sortie(2, 3);

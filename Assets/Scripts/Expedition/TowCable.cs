@@ -1,0 +1,101 @@
+using UnityEngine;
+
+namespace Undergrid.Expedition
+{
+    /// <summary>Ограничивает расстояние до точки захвата и показывает провисание троса.</summary>
+    internal sealed class TowCable
+    {
+        private readonly Rigidbody2D _ship;
+        private readonly DistanceJoint2D _joint;
+        private readonly LineRenderer _line;
+        private readonly OreField _field;
+        private readonly float _range;
+        private readonly float _capacity;
+        private const float WorkingLength = 2.8f;
+        private const int Segments = 12;
+
+        internal Asteroid Load { get; private set; }
+        internal float LoadRatio => Load ? Load.Body.mass / _capacity : 0;
+
+        internal TowCable(Rigidbody2D ship, OreField field, float range, float capacity, Material material)
+        {
+            _ship = ship;
+            _field = field;
+            _range = range;
+            _capacity = capacity;
+            _joint = ship.gameObject.AddComponent<DistanceJoint2D>();
+            _joint.enabled = false;
+            _joint.autoConfigureConnectedAnchor = false;
+            _joint.autoConfigureDistance = false;
+            _joint.maxDistanceOnly = true;
+            _joint.enableCollision = true;
+
+            var cable = new GameObject("Tow cable");
+            cable.transform.SetParent(ship.transform, false);
+            _line = cable.AddComponent<LineRenderer>();
+            _line.enabled = false;
+            _line.useWorldSpace = true;
+            _line.sharedMaterial = material;
+            _line.startColor = _line.endColor = new Color(0.39f, 0.92f, 0.88f);
+            _line.widthMultiplier = 0.052f;
+            _line.sortingOrder = 2;
+            _line.positionCount = Segments + 1;
+        }
+
+        internal string Toggle(Vector2 aim)
+        {
+            if (Load)
+            {
+                Release();
+                return "Трос отцеплен";
+            }
+
+            var hit = Physics2D.Raycast(_ship.position, aim - _ship.position, _range, _field.RockMask);
+            if (!hit.rigidbody || !hit.rigidbody.TryGetComponent(out Asteroid target))
+                return $"Наведите на обломок в пределах {_range:0.#} м";
+            if (target.Body.mass > _capacity)
+                return $"Масса {target.Body.mass:0.#} / {_capacity:0.#} т. Отделите меньший кусок";
+
+            Load = target;
+            _joint.connectedBody = target.Body;
+            _joint.connectedAnchor = target.transform.InverseTransformPoint(hit.point);
+            _joint.distance = Mathf.Max(WorkingLength, hit.distance);
+            _joint.enabled = true;
+            _line.enabled = true;
+            return $"Захват  {target.Body.mass:0.#} т     Руда на {target.Value} кр.";
+        }
+
+        internal void Winch()
+        {
+            if (!Load) return;
+            _joint.distance = Mathf.MoveTowards(_joint.distance, WorkingLength, Time.fixedDeltaTime * 1.4f);
+        }
+
+        internal void Draw()
+        {
+            if (!Load) return;
+            Vector2 start = _ship.position;
+            Vector2 end = Load.transform.TransformPoint(_joint.connectedAnchor);
+            Vector2 offset = end - start;
+            float slack = Mathf.Max(0, _joint.distance - offset.magnitude);
+            Vector2 sag = Vector2.Perpendicular(offset.normalized) * Mathf.Min(0.65f, slack * 0.5f);
+            for (int i = 0; i <= Segments; i++)
+            {
+                float t = (float)i / Segments;
+                _line.SetPosition(i, start + t * offset + 4 * t * (1 - t) * sag);
+            }
+        }
+
+        internal void Release()
+        {
+            // При выгрузке сцены перевозчик может исчезнуть раньше контроллера рейса.
+            if (_joint)
+            {
+                _joint.enabled = false;
+                _joint.connectedBody = null;
+            }
+            if (_line) _line.enabled = false;
+            Load = null;
+        }
+    }
+}

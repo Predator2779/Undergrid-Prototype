@@ -37,6 +37,11 @@ namespace Undergrid.Expedition
             Label(212, 36, $"Ранец    {cargo.PackCount} / {cargo.PackSize}", Color.white, _text);
             Label(420, 9, $"Груз    {cargo.CargoValue} кр.", Amber, _heading);
             Label(420, 36, $"Счёт    {cargo.Credits} кр.", Color.white, _text);
+            if (_flight.Tow)
+            {
+                Label(608, 9, $"Трос    {_flight.Tow.Body.mass:0.#} т", Aqua, _heading);
+                Label(608, 36, $"Глыба    {_flight.Tow.Value} кр.", Amber, _text);
+            }
             float energy = cargo.OnBoard ? _flight.Fuel : cargo.Charge;
             string supply = cargo.OnBoard ? "Топливо" : "Заряд";
             Label(width - 230, 9, $"{supply}    {energy:0}%", Color.white, _text);
@@ -63,7 +68,8 @@ namespace Undergrid.Expedition
             GUI.color = Amber;
             GUI.Label(new Rect(0, height - 74, width, 32), _flight.Notice ?? Hint(cargo), _center);
             GUI.color = Color.white;
-            string controls = cargo.OnBoard ? "F   Выйти / продать" : "Q/E   Вращение       ЛКМ   Копать       F   На борт";
+            string controls = cargo.OnBoard ? "F   Выйти / продать       T   Зацепить" : "Q/E   Вращение       ЛКМ   Копать       F   На борт";
+            if (_flight.Tow) controls = "F   Продать       T   Отцепить";
             string move = _flight.Walking ? "A/D   Идти       W   Взлететь" : "WASD   Движение";
             if (_flight.Walking) controls = "ЛКМ   Копать       F   На борт";
             GUI.Label(new Rect(0, height - 41, width, 30),
@@ -80,8 +86,15 @@ namespace Undergrid.Expedition
                     return "F   Перенести руду в трюм и вернуться на борт";
                 if (cargo.PackCount == cargo.PackSize || cargo.HoldCount + cargo.PackCount >= cargo.HoldSize)
                     return "Вернитесь к кораблю и нажмите F для разгрузки";
-                return "Подлетите к оранжевой жиле и удерживайте ЛКМ";
+                return "Удерживайте ЛКМ на меди или срежьте бирюзовую перемычку";
             }
+            if (_flight.Tow)
+            {
+                if (!_flight.AtStation) return "Доставьте глыбу на станцию";
+                return _flight.TowInPort ? "F   Сдать глыбу вместе с трюмом" : "Подтяните глыбу ближе к станции";
+            }
+            if (_flight.HasFragments && !_flight.AtStation)
+                return "Наведите на обломок и нажмите T для захвата тросом";
             if (cargo.HoldCount > 0)
                 return _flight.AtStation ? "Нажмите F, чтобы продать груз" : "Доставьте руду на станцию";
             if (_flight.Depleted) return "Жила исчерпана. Нажмите R, чтобы повторить рейс";

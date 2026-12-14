@@ -24,6 +24,10 @@ namespace Undergrid.Expedition
         private const float FuelPerSecond = 1.6f;
         [SerializeField, Min(1), Tooltip("Скорость разворота в градусах в секунду")]
         private float _turnSpeed = 115f;
+        [SerializeField, Min(1), Tooltip("Максимальная масса груза на тросе, т")] private float _towCapacity = 12f;
+        [SerializeField, Min(1), Tooltip("Дальность захвата тросом, м")] private float _towRange = 5f;
+        [SerializeField, Tooltip("Материал линии троса")] private Material _cableMaterial;
+        private TowCable _cable;
         private ProspectorMotor _motor;
         private float _turn;
         private Hex _target;
@@ -37,7 +41,10 @@ namespace Undergrid.Expedition
         public float Progress { get; private set; }
         public bool AtStation => Vector2.Distance(_ship.position, _station.position) <= DockRadius;
         public bool NearShip => Vector2.Distance(_ship.position, _miner.position) <= BoardRadius;
-        public bool Returning => Cargo.HoldCount > 0 || Depleted;
+        public Asteroid Tow => _cable.Load;
+        public bool Returning => Cargo.HoldCount > 0 || Depleted || Tow;
+        public bool TowInPort => Tow && Vector2.Distance(Tow.Body.worldCenterOfMass, _station.position) <= 5.5f;
+        public bool HasFragments => _field.Bodies.Count > 1;
         public Vector2 Destination
         {
             get
@@ -56,6 +63,7 @@ namespace Undergrid.Expedition
         {
             Cargo = new Sortie(_packSize, _holdSize);
             _motor = new ProspectorMotor(_miner, _field);
+            _cable = new TowCable(_ship, _field, _towRange, _towCapacity, _cableMaterial);
             _miner.gameObject.SetActive(false);
         }
 
@@ -70,6 +78,7 @@ namespace Undergrid.Expedition
             Vector2 direction = new Vector2(
                 Axis(KeyCode.D, KeyCode.A), Axis(KeyCode.W, KeyCode.S));
             Vector2 aim = _camera.ScreenToWorldPoint(Input.mousePosition);
+            if (Input.GetKeyDown(KeyCode.T)) ToggleTow(aim);
             Step(direction, aim, Input.GetKeyDown(KeyCode.F), Input.GetMouseButton(0), Time.deltaTime,
                 Axis(KeyCode.Q, KeyCode.E));
         }
@@ -106,6 +115,13 @@ namespace Undergrid.Expedition
             if (Cargo.Charge <= 0) Board("Ранец разряжен. Автовозврат на борт");
         }
 
+        /// <summary>Захватывает первое доступное тело на луче или освобождает текущую глыбу.</summary>
+        /// <param name="aim">Точка под курсором в мировых координатах.</param>
+        public void ToggleTow(Vector2 aim)
+        {
+            if (Cargo.OnBoard) Notify(_cable.Toggle(aim));
+        }
+
         private void UpdateFuel(float seconds)
         {
             if (AtStation)
@@ -114,8 +130,10 @@ namespace Undergrid.Expedition
                 return;
             }
 
-            Fuel = Mathf.Max(0, Fuel - _direction.magnitude * seconds * FuelPerSecond);
+            float cost = FuelPerSecond * (1 + _cable.LoadRatio);
+            Fuel = Mathf.Max(0, Fuel - _direction.magnitude * seconds * cost);
             if (Fuel > 0) return;
+            _cable.Release();
             _ship.position = (Vector2)_station.position + Vector2.right * 2.5f;
             _ship.linearVelocity = Vector2.zero;
             Fuel = 100;
@@ -124,13 +142,16 @@ namespace Undergrid.Expedition
 
         private void FixedUpdate()
         {
-            Vector2 shipVelocity = Cargo.OnBoard ? _direction * _shipSpeed : Vector2.zero;
+            _cable.Winch();
+            float speed = _shipSpeed / (1 + 0.6f * _cable.LoadRatio);
+            Vector2 shipVelocity = Cargo.OnBoard ? _direction * speed : Vector2.zero;
             ProspectorMotor.Steer(_ship, shipVelocity, _field.GravityAt(_ship.position));
             if (!Cargo.OnBoard) _motor.Move(_direction, _turn * _turnSpeed, _minerSpeed);
         }
 
         private void LateUpdate()
         {
+            _cable.Draw();
             _camera.transform.rotation = Quaternion.Euler(0, 0, Pilot.rotation);
             float size = Cargo.OnBoard ? 6.5f : 4.2f;
             _camera.orthographicSize = Mathf.Lerp(_camera.orthographicSize, size, 1 - Mathf.Exp(-7 * Time.deltaTime));
@@ -143,6 +164,21 @@ namespace Undergrid.Expedition
             {
                 if (NearShip) Board("Груз в трюме. Ранец заряжен");
                 else Notify("Подлетите ближе к кораблю");
+                return;
+            }
+
+            if (Tow)
+            {
+                if (!AtStation || !TowInPort)
+                {
+                    Notify("Подведите груз к станции или отцепите трос клавишей T");
+                    return;
+                }
+
+                Asteroid delivered = Tow;
+                _cable.Release();
+                if (_field.RemoveBody(delivered))
+                    Notify($"Глыба и трюм проданы на {Cargo.Sell(AtStation, delivered.Value)} кр.");
                 return;
             }
 
@@ -199,8 +235,12 @@ namespace Undergrid.Expedition
             Progress = Mathf.Clamp01(_digTime / Mathf.Max(0.01f, material.DigTime));
             _field.Paint(cell, Progress);
             if (Progress < 1) return;
-            if (_field.TryExtract(cell, Cargo) && material.Value > 0)
-                Notify($"Медь   +{material.Value} кр. в грузе");
+            int bodyCount = _field.Bodies.Count;
+            if (_field.TryExtract(cell, Cargo))
+            {
+                if (_field.Bodies.Count > bodyCount) Notify("Раскол! Вернитесь на борт и зацепите обломок клавишей T");
+                else if (material.Value > 0) Notify($"Медь   +{material.Value} кр. в грузе");
+            }
             CancelDig();
         }
 
@@ -214,6 +254,7 @@ namespace Undergrid.Expedition
 
         private void OnDisable()
         {
+            _cable?.Release();
             CancelDig();
             _direction = Vector2.zero;
             if (Cargo != null && Pilot) Pilot.linearVelocity = Vector2.zero;

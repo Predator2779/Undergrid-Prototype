@@ -259,6 +259,9 @@ MonoBehaviour:
   _shipSpeed: 5
   _minerSpeed: 3.8
   _turnSpeed: 115
+  _towCapacity: 12
+  _towRange: 5
+  _cableMaterial: {fileID: 2100000, guid: 9dfc825aed78fcd4ba02077103263b40, type: 2}
 --- !u!4 &220552961
 Transform:
   m_ObjectHideFlags: 0

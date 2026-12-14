@@ -72,11 +72,14 @@ namespace Undergrid.Expedition
             Charge = 100;
         }
 
-        /// <summary>Разгружает трюм на станции и возвращает начисленную сумму.</summary>
-        public int Sell(bool atStation)
+        /// <summary>Разгружает трюм и учитывает сданный на переработку фрагмент.</summary>
+        /// <param name="atStation">Корабль находится в зоне приёмки.</param>
+        /// <param name="deliveredValue">Стоимость уже изъятого из мира груза на тросе.</param>
+        /// <returns>Сумма, начисленная при разгрузке.</returns>
+        public int Sell(bool atStation, int deliveredValue = 0)
         {
-            if (!OnBoard || !atStation) return 0;
-            int payment = _holdValue;
+            if (!OnBoard || !atStation || deliveredValue < 0) return 0;
+            int payment = _holdValue + deliveredValue;
             Credits += payment;
             HoldCount = 0;
             _holdValue = 0;
