@@ -1,3 +1,4 @@
+using System.Text;
 using System.Collections.Generic;
 using DG.Tweening;
 using Grid;
@@ -39,11 +40,13 @@ namespace Undergrid.Expedition
             {
                 _dashes[i] = CreateLine("Пунктир инструмента", 2);
                 _dashes[i].widthMultiplier = 0.019f;
+                _dashes[i].sortingOrder = 160;
                 _dashes[i].enabled = false;
             }
 
             _indicator = CreateSprite("Прогресс на гексе");
             _indicator.enabled = false;
+            _indicator.sortingOrder = 150;
             _vapor = CreateVapor();
         }
 
@@ -73,8 +76,14 @@ namespace Undergrid.Expedition
             if (!_indicator.enabled) return;
             _indicator.sprite = target.Material.Sprite;
             _indicator.color = new Color(1f, 0.83f, 0.46f, 0.92f);
-            _indicator.transform.SetPositionAndRotation(target.Owner.WorldCenter(target), target.Owner.transform.rotation);
-            _indicator.transform.localScale = Vector3.one * (target.Owner.CellScale * progress);
+            // Вписываем прямоугольник спрайта в гекс даже при полном заполнении.
+            Bounds bounds = _indicator.sprite.bounds;
+            float fit = 0.62f / Mathf.Max(0.01f, Mathf.Max(bounds.size.x, bounds.size.y));
+            float scale = target.Owner.CellScale * Mathf.Clamp01(progress) * fit;
+            Quaternion rotation = target.Owner.transform.rotation;
+            _indicator.transform.SetPositionAndRotation(
+                (Vector3)target.Owner.WorldCenter(target) - rotation * (bounds.center * scale), rotation);
+            _indicator.transform.localScale = Vector3.one * scale;
         }
 
         internal void Drop(Sprite sprite, Color color, Vector3 scale, Vector2 center, Vector2 drift,
@@ -97,8 +106,9 @@ namespace Undergrid.Expedition
             });
         }
 
-        internal void Collect(Sortie cargo, float radius)
+        internal string Collect(Sortie cargo, float radius)
         {
+            StringBuilder picked = null;
             for (int i = _ore.Count - 1; i >= 0; i--)
             {
                 LooseOre drop = _ore[i];
@@ -109,6 +119,9 @@ namespace Undergrid.Expedition
                     continue;
 
                 _ore.RemoveAt(i);
+                picked ??= new StringBuilder();
+                if (picked.Length > 0) picked.Append("   ");
+                picked.Append("+1 ").Append(drop.Kind.Name);
                 Transform view = drop.View;
                 Vector3 start = view.position;
                 view.DOKill();
@@ -121,6 +134,7 @@ namespace Undergrid.Expedition
                     .OnComplete(() => Object.Destroy(view.gameObject))
                     .SetLink(view.gameObject);
             }
+            return picked?.ToString();
         }
 
         internal void Pulse(Vector2 center, Color color, float radius)

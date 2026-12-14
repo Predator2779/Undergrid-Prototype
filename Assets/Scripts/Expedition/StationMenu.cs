@@ -1,0 +1,230 @@
+using System.Linq;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+namespace Undergrid.Expedition
+{
+    /// <summary>Показывает полноэкранный терминал станции и применяет операции к грузовым отсекам.</summary>
+    internal sealed class StationMenu
+    {
+        private static readonly Color Ink = new(0.055f, 0.083f, 0.13f);
+        private static readonly Color Card = new(0.09f, 0.13f, 0.20f);
+        private static readonly Color Border = new(0.18f, 0.25f, 0.34f);
+        private static readonly Color Primary = new(0.39f, 0.91f, 0.77f);
+        private static readonly Color TextColor = new(0.89f, 0.93f, 0.98f);
+        private static readonly Color Secondary = new(0.64f, 0.72f, 0.83f);
+        private static readonly string[] Tabs = { "Торговля", "Склад", "Улучшения", "Строительство" };
+        private static readonly string[] Places = { "Ранец", "Трюм", "Склад" };
+        private readonly GameObject _canvas;
+        private readonly RectTransform _panel;
+        private readonly Font _font;
+        private RectTransform _content;
+        private Sortie _cargo;
+        private int _tab;
+        private int _source = 1;
+        private int _quantity = 1;
+        private CargoKind? _selected;
+        private string _message;
+        internal bool Visible => _canvas && _canvas.activeSelf;
+
+        internal StationMenu(Transform station)
+        {
+            _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _canvas = new GameObject("Терминал · интерфейс", typeof(RectTransform), typeof(Canvas),
+                typeof(CanvasScaler), typeof(GraphicRaycaster));
+            _canvas.transform.SetParent(station, false);
+            var canvas = _canvas.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 1000;
+            var scaler = _canvas.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1200, 720);
+            scaler.matchWidthOrHeight = 0.5f;
+
+            var screen = (RectTransform)_canvas.transform;
+            Box(screen, "Затемнение", new Rect(0, 0, 1, 1), new Color(0.015f, 0.025f, 0.05f, 0.92f));
+            _panel = Box(screen, "Панель терминала", new Rect(0.035f, 0.045f, 0.93f, 0.91f), Ink);
+            Box(_panel, "Акцент", new Rect(0, 0.993f, 1, 0.007f), Primary);
+            Text(_panel, new Rect(0.035f, 0.89f, 0.52f, 0.075f), "Терминал станции", 37, TextColor, bold: true);
+            Text(_panel, new Rect(0.035f, 0.843f, 0.52f, 0.062f), "UNDERGRID  /  ПРИЁМКА И ХРАНЕНИЕ", 14, Secondary);
+            Action(_panel, new Rect(0.855f, 0.884f, 0.11f, 0.065f), "Закрыть", Hide);
+
+            if (!Object.FindFirstObjectByType<EventSystem>())
+            {
+                var events = new GameObject("События терминала", typeof(EventSystem), typeof(StandaloneInputModule));
+                events.transform.SetParent(_canvas.transform, false);
+            }
+            Hide();
+        }
+
+        internal void Show(Sortie cargo)
+        {
+            _cargo = cargo;
+            _canvas.SetActive(true);
+            Refresh();
+        }
+
+        internal void Hide()
+        {
+            if (_canvas) _canvas.SetActive(false);
+        }
+
+        private void Refresh()
+        {
+            if (_content)
+            {
+                _content.gameObject.SetActive(false);
+                Object.Destroy(_content.gameObject);
+            }
+            _content = Place(_panel, "Содержимое терминала", new Rect(0, 0, 1, 1));
+            Text(_content, new Rect(0.66f, 0.885f, 0.17f, 0.06f), $"{_cargo.Credits} кр.", 25, Primary,
+                TextAnchor.MiddleRight, true);
+            for (int i = 0; i < Tabs.Length; i++)
+            {
+                int tab = i;
+                Action(_content, new Rect(0.035f + i * 0.188f, 0.746f, 0.173f, 0.077f), Tabs[i], () =>
+                {
+                    _tab = tab;
+                    _message = null;
+                    Refresh();
+                }, _tab == i);
+            }
+            if (_tab >= 2)
+            {
+                var empty = Box(_content, "Состояние", new Rect(0.035f, 0.09f, 0.93f, 0.62f), Card);
+                Text(empty, new Rect(0.07f, 0.5f, 0.86f, 0.2f),
+                    _tab == 2 ? "Улучшения" : "Строительство", 30, TextColor, bold: true);
+                Text(empty, new Rect(0.07f, 0.36f, 0.86f, 0.16f), "Пока нет доступных предложений", 18, Secondary);
+                return;
+            }
+
+            var list = Box(_content, "Список запасов", new Rect(0.035f, 0.09f, 0.52f, 0.62f), Card);
+            var details = Box(_content, "Операция", new Rect(0.575f, 0.09f, 0.39f, 0.62f), Card);
+            int[] counts = { _cargo.PackCount, _cargo.HoldCount, _cargo.WarehouseCount };
+            int[] limits = { _cargo.PackSize, _cargo.HoldSize, _cargo.WarehouseSize };
+            for (int i = 0; i < Places.Length; i++)
+            {
+                int source = i;
+                Action(list, new Rect(0.045f + i * 0.31f, 0.79f, 0.29f, 0.13f),
+                    $"{Places[i]}  {counts[i]}/{limits[i]}", () =>
+                    {
+                        _source = source;
+                        _selected = null;
+                        _message = null;
+                        Refresh();
+                    }, _source == i, 16);
+            }
+            Text(list, new Rect(0.045f, 0.67f, 0.9f, 0.1f), "РУДА", 14, Secondary, bold: true);
+
+            var place = (Sortie.Place)_source;
+            var items = _cargo.Items(place);
+            int row = 0;
+            foreach (var stack in items.OrderBy(item => item.Key.Name))
+            {
+                CargoKind kind = stack.Key;
+                Action(list, new Rect(0.045f, 0.55f - row++ * 0.125f, 0.91f, 0.105f),
+                    $"{kind.Name}     ×{stack.Value}     {kind.Value} кр. / ед.", () =>
+                    {
+                        _selected = kind;
+                        _quantity = 1;
+                        _message = null;
+                        Refresh();
+                    }, _selected.HasValue && _selected.Value.Equals(kind));
+            }
+            if (row == 0) Text(list, new Rect(0.045f, 0.5f, 0.91f, 0.12f), "Отсек пуст", 20, Secondary);
+
+            if (_selected is CargoKind selected && items.TryGetValue(selected, out int limit))
+            {
+                _quantity = Mathf.Clamp(_quantity, 1, limit);
+                Text(details, new Rect(0.08f, 0.76f, 0.84f, 0.16f), selected.Name, 28, TextColor, bold: true);
+                Text(details, new Rect(0.08f, 0.64f, 0.84f, 0.11f), $"Доступно {limit} ед.", 17, Secondary);
+                Action(details, new Rect(0.08f, 0.46f, 0.14f, 0.13f), "−", () => Quantity(_quantity - 1, limit));
+                Text(details, new Rect(0.24f, 0.46f, 0.27f, 0.13f), _quantity.ToString(), 22, TextColor, TextAnchor.MiddleCenter);
+                Action(details, new Rect(0.53f, 0.46f, 0.14f, 0.13f), "+", () => Quantity(_quantity + 1, limit));
+                Action(details, new Rect(0.69f, 0.46f, 0.23f, 0.13f), "Все", () => Quantity(limit, limit));
+                if (_tab == 0)
+                    Action(details, new Rect(0.08f, 0.24f, 0.84f, 0.13f), $"Продать · {_quantity * selected.Value} кр.", () =>
+                    {
+                        _message = $"Продано на {_cargo.Sell(place, selected, _quantity)} кр.";
+                        Refresh();
+                    }, true);
+                else
+                {
+                    int slot = 0;
+                    for (int i = 0; i < Places.Length; i++)
+                    {
+                        if (i == _source) continue;
+                        var destination = (Sortie.Place)i;
+                        Action(details, new Rect(0.08f + slot++ * 0.43f, 0.24f, 0.4f, 0.13f), $"В {Places[i].ToLowerInvariant()}", () =>
+                        {
+                            _message = _cargo.Move(place, destination, selected, _quantity)
+                                ? "Груз перемещён" : "В отсеке не хватает места";
+                            Refresh();
+                        }, true, 16);
+                    }
+                }
+            }
+            else Text(details, new Rect(0.08f, 0.63f, 0.84f, 0.22f), "Выберите руду слева", 23, Secondary);
+            if (_message != null)
+                Text(details, new Rect(0.08f, 0.065f, 0.84f, 0.12f), _message, 17, Primary);
+            Text(_content, new Rect(0.035f, 0.02f, 0.88f, 0.045f), "ESC   Закрыть терминал", 14, Secondary);
+        }
+
+        private void Quantity(int desired, int limit)
+        {
+            _quantity = Mathf.Clamp(desired, 1, limit);
+            Refresh();
+        }
+
+        private void Action(RectTransform parent, Rect area, string label, UnityEngine.Events.UnityAction callback,
+            bool accent = false, int fontSize = 18)
+        {
+            var obj = Box(parent, label, area, accent ? Primary : Border);
+            var button = obj.gameObject.AddComponent<Button>();
+            button.targetGraphic = obj.GetComponent<Image>();
+            var colors = button.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = new Color(0.84f, 0.95f, 1f);
+            colors.pressedColor = new Color(0.64f, 0.78f, 0.87f);
+            colors.selectedColor = colors.normalColor;
+            button.colors = colors;
+            button.onClick.AddListener(callback);
+            Text(obj, new Rect(0.025f, 0, 0.95f, 1), label, fontSize,
+                accent ? Ink : TextColor, TextAnchor.MiddleCenter, true);
+        }
+
+        private void Text(RectTransform parent, Rect area, string value, int size, Color tint,
+            TextAnchor align = TextAnchor.MiddleLeft, bool bold = false)
+        {
+            var component = Place(parent, value, area).gameObject.AddComponent<Text>();
+            component.font = _font;
+            component.fontSize = size;
+            component.alignment = align;
+            component.color = tint;
+            component.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
+            component.text = value;
+            component.resizeTextForBestFit = true;
+            component.resizeTextMinSize = 10;
+            component.resizeTextMaxSize = size;
+            component.raycastTarget = false;
+        }
+
+        private static RectTransform Box(RectTransform parent, string name, Rect area, Color tint)
+        {
+            RectTransform root = Place(parent, name, area);
+            root.gameObject.AddComponent<Image>().color = tint;
+            return root;
+        }
+
+        private static RectTransform Place(RectTransform parent, string name, Rect area)
+        {
+            var root = (RectTransform)new GameObject(name, typeof(RectTransform)).transform;
+            root.SetParent(parent, false);
+            root.anchorMin = area.min;
+            root.anchorMax = area.max;
+            root.offsetMin = root.offsetMax = Vector2.zero;
+            return root;
+        }
+    }
+}

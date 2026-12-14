@@ -6,14 +6,14 @@ namespace Undergrid.Expedition
     internal sealed class AsteroidSurvey
     {
         private const int Resolution = 256;
-        private const float Extent = 32f;
+        private const float Extent = 40f;
         private const float DigRadius = 0.78f;
         private const float DigFeather = 0.31f;
         private const float GrowTime = 0.36f;
         private const float FadeTime = 1.1f;
         private static readonly int Excavation = Shader.PropertyToID("_Excavation");
         private static readonly int Scan = Shader.PropertyToID("_Scan");
-        private readonly Texture2D _mask;
+        private Texture2D _mask;
         private Vector2 _scanCenter;
         private float _scanRadius;
         private float _scanStart;
@@ -23,24 +23,30 @@ namespace Undergrid.Expedition
 
         internal AsteroidSurvey(Shader shader, AsteroidSurvey source)
         {
-            _mask = new Texture2D(Resolution, Resolution, TextureFormat.RGBA32, false, true)
-            {
-                filterMode = FilterMode.Bilinear,
-                wrapMode = TextureWrapMode.Clamp
-            };
-            _mask.SetPixels32(source == null ? new Color32[Resolution * Resolution] : source._mask.GetPixels32());
-            _mask.Apply(false);
             Material = new Material(shader);
-            Material.SetTexture(Excavation, _mask);
             if (source == null) return;
+            if (source._mask) AllocateMask(source._mask);
             _scanCenter = source._scanCenter;
             _scanRadius = source._scanRadius;
             _scanStart = source._scanStart;
             _scanEnd = source._scanEnd;
         }
 
+        private void AllocateMask(Texture2D source = null)
+        {
+            _mask = new Texture2D(Resolution, Resolution, TextureFormat.RGBA32, false, true)
+            {
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            _mask.SetPixels32(source ? source.GetPixels32() : new Color32[Resolution * Resolution]);
+            _mask.Apply(false);
+            Material.SetTexture(Excavation, _mask);
+        }
+
         internal void RevealExcavation(Vector2 center)
         {
+            if (!_mask) AllocateMask();
             const float pixelsPerUnit = Resolution / Extent;
             Vector2 pixel = (center / Extent + Vector2.one * 0.5f) * Resolution - Vector2.one * 0.5f;
             int xMin = Mathf.Max(0, Mathf.FloorToInt(pixel.x - DigRadius * pixelsPerUnit));
@@ -67,6 +73,15 @@ namespace Undergrid.Expedition
             _scanRadius = radius;
             _scanStart = Time.time;
             _scanEnd = _scanStart + duration;
+        }
+
+        internal bool IsVisible(Vector2 local)
+        {
+            Vector2 uv = local / Extent + Vector2.one * 0.5f;
+            if (_mask && _mask.GetPixelBilinear(uv.x, uv.y).r >= 0.4f) return true;
+            float age = Time.time - _scanStart;
+            float distance = _scanRadius * Mathf.SmoothStep(0, 1, Mathf.Clamp01(age / GrowTime));
+            return _scanEnd - Time.time > 0.45f && (local - _scanCenter).sqrMagnitude <= distance * distance;
         }
 
         internal void Draw()

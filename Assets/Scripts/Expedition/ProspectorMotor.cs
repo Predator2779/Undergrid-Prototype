@@ -44,8 +44,8 @@ namespace Undergrid.Expedition
             _body.rotation = 0;
         }
 
-        internal void Move(Vector2 input, bool land, bool boost, bool aim, Vector2 cursor,
-            float speed, float turnSpeed, float surfaceTolerance)
+        internal void Move(Vector2 input, bool land, bool boost, float turn,
+            float speed, float surfaceTolerance)
         {
             if (Walking && boost)
             {
@@ -81,24 +81,13 @@ namespace Undergrid.Expedition
                 return;
             }
 
-            if (aim) TurnTo(_body, cursor, turnSpeed, Vector2.up);
+            _body.rotation += turn;
             Vector2 desired = input;
             if (boost && desired.sqrMagnitude < 0.01f)
                 desired = _body.linearVelocity.sqrMagnitude > 0.09f
                     ? _body.linearVelocity.normalized : (Vector2)_body.transform.up;
             Thrust = Steer(_body, desired * speed * (boost ? 1.65f : 1f),
                 _field.GravityAt(_body.position), boost ? 18f : 8f, _field.SectorRadius);
-        }
-
-        internal static float TurnTo(Rigidbody2D body, Vector2 cursor, float speed, Vector2 forward)
-        {
-            Vector2 direction = cursor - body.position;
-            if (direction.sqrMagnitude < 0.01f) return 0;
-            float target = Vector2.SignedAngle(forward, direction);
-            float next = Mathf.MoveTowardsAngle(body.rotation, target, speed * Time.fixedDeltaTime);
-            float delta = Mathf.DeltaAngle(body.rotation, next);
-            body.rotation = next;
-            return delta;
         }
 
         private void FindSupport()

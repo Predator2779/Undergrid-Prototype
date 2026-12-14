@@ -2,6 +2,7 @@ Shader "Undergrid/Asteroid Shell"
 {
     Properties
     {
+        _ShellTint ("Shell tint", Color) = (0.19, 0.225, 0.29, 1)
         _Excavation ("Excavation", 2D) = "black" {}
     }
     SubShader
@@ -32,6 +33,7 @@ Shader "Undergrid/Asteroid Shell"
             TEXTURE2D(_Excavation);
             SAMPLER(sampler_Excavation);
             float4 _Scan;
+            half4 _ShellTint;
 
             Varyings Vert(Attributes input)
             {
@@ -47,7 +49,7 @@ Shader "Undergrid/Asteroid Shell"
             half4 Frag(Varyings input) : SV_Target
             {
                 float2 p = input.rockPosition;
-                half dug = SAMPLE_TEXTURE2D(_Excavation, sampler_Excavation, p / 32.0 + 0.5).r;
+                half dug = SAMPLE_TEXTURE2D(_Excavation, sampler_Excavation, p / 40.0 + 0.5).r;
                 float distanceToScan = distance(p, _Scan.xy);
                 half scan = (1 - smoothstep(_Scan.z - 0.52, _Scan.z, distanceToScan)) * _Scan.w;
                 half ring = (1 - smoothstep(0.0, 0.13, abs(distanceToScan - _Scan.z))) * _Scan.w;
@@ -55,7 +57,7 @@ Shader "Undergrid/Asteroid Shell"
                 half strata = sin(p.y * 5.2 + sin(p.x * 2.8) * 1.7);
                 half fractures = smoothstep(0.85, 0.98, sin(p.x * 6 + p.y * 3 + sin(p.y * 4)));
                 half relief = strata * 0.035 + grain * 0.017 - fractures * 0.023;
-                half3 crust = half3(0.19, 0.225, 0.29) + relief + input.uv.y * 0.035;
+                half3 crust = _ShellTint.rgb + relief + input.uv.y * 0.035;
                 crust = lerp(crust, input.color.rgb, input.uv.x * (0.32 + fractures * 0.22));
                 half3 rock = lerp(crust, input.color.rgb, max(dug, scan));
                 return half4(rock + half3(0.04, 0.23, 0.25) * ring, 1);
