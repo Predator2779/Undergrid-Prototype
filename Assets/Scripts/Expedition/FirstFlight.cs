@@ -25,6 +25,10 @@ namespace Undergrid.Expedition
         [SerializeField, Min(1), Tooltip("Скорость разворота в градусах в секунду")]
         private float _turnSpeed = 115f;
         [SerializeField, Min(1), Tooltip("Максимальная масса груза на тросе, т")] private float _towCapacity = 12f;
+        [SerializeField, Min(1), Tooltip("Максимальная масса на усиленном тросе, т")]
+        private float _reinforcedTowCapacity = 36f;
+        [SerializeField, Min(1), Tooltip("Цена усиленного троса, кредиты")] private int _reinforcementPrice = 18;
+        [SerializeField, Min(1), Tooltip("Выплата за целый образец К-17, кредиты")] private int _sampleReward = 80;
         [SerializeField, Min(1), Tooltip("Дальность захвата тросом, м")] private float _towRange = 5f;
         [SerializeField, Tooltip("Материал линии троса")] private Material _cableMaterial;
         [SerializeField, Min(1), Tooltip("Дальность наведения сканера, м")] private float _scanReach = 7f;
@@ -90,6 +94,21 @@ namespace Undergrid.Expedition
         private string _notice;
 
         public Sortie Cargo { get; private set; }
+        internal RecoveryContract Contract { get; private set; }
+        internal Vector2? SampleOffset => !Contract.Completed && _field.ContractSample && _cable.Load != _field.ContractSample
+            ? (Vector2)_camera.transform.InverseTransformDirection(_field.ContractSample.Body.worldCenterOfMass - Pilot.position)
+            : null;
+        internal string ContractObjective
+        {
+            get
+            {
+                if (Contract.Completed) return $"Контракт закрыт · +{Contract.Reward} кр.";
+                if (Tow && Tow.IsContractSample) return "К-17 на тросе · доставьте и сдайте на платформе";
+                if (Contract.Reinforced) return "К-17 · зацепите образец на отметке К";
+                if (Cargo.Credits >= Contract.UpgradePrice) return "К-17 · купите усиленный трос в терминале";
+                return $"К-17 · продайте руду и заработайте {Contract.UpgradePrice} кр.";
+            }
+        }
         public float Fuel { get; private set; } = 100;
         public float Progress { get; private set; }
         public bool AtStation => _parking.AtStation;
@@ -124,8 +143,10 @@ namespace Undergrid.Expedition
         {
             _port = new StationPort(_station, _field.gameObject.layer);
             Cargo = new Sortie(_packSize, _holdSize);
+            Contract = new RecoveryContract(_reinforcementPrice, _sampleReward);
             _motor = new ProspectorMotor(_miner, _field);
-            _cable = new TowCable(_ship, _field, _towRange, _towCapacity, _cableMaterial);
+            _cable = new TowCable(_ship, _field, _towRange, _towCapacity,
+                _reinforcedTowCapacity, Contract, _cableMaterial);
             _miner.gameObject.SetActive(false);
             _parking = new ShipParking(_ship, _port.Support, _field.RockMask);
             _shipSprite = _ship.GetComponent<SpriteRenderer>();
@@ -234,7 +255,7 @@ namespace Undergrid.Expedition
             RockCell target = _field.CellUnderPointer(point) ?? (!Cargo.OnBoard ? _aimCell : null);
             if (target == null || !target.Active) return;
             Vector2 cell = AsteroidGeometry.CellCenter(target.Key, target.Owner.CellScale);
-            HoverLabel = target.Owner.Survey.IsVisible(cell)
+            HoverLabel = target.Owner.IsContractSample ? target.Owner.DisplayName : target.Owner.Survey.IsVisible(cell)
                 ? target.Material.Value > 0 ? CargoType(target.Material).Name : "Каменная порода"
                 : target.Owner.DisplayName;
         }
@@ -367,7 +388,8 @@ namespace Undergrid.Expedition
                 if (_parking.AtStation && _port.NearTerminal(_miner.position)) return "F · Терминал";
                 if (NearShip) return "F · На борт";
                 if (_canLandMiner) return "Ctrl · Приземлиться";
-                if (_aimCell != null && _aimCell.Active) return "ЛКМ · Копать";
+                if (_aimCell != null && _aimCell.Active)
+                    return _aimCell.Owner.IsContractSample ? "К-17 · доставьте целиком" : "ЛКМ · Копать";
                 return null;
             }
         }
@@ -379,7 +401,8 @@ namespace Undergrid.Expedition
                 if (_parking.AtStation && _port.NearTerminal(_miner.position))
                 {
                     CancelDig();
-                    _port.Open(Cargo);
+                    _port.Open(Cargo, Contract, _towCapacity, _reinforcedTowCapacity,
+                        _field.ContractSample ? _field.ContractSample.Body.mass : 0);
                     _direction = Vector2.zero;
                     _boost = _dragging = _land = false;
                     _pendingTurn = 0;
@@ -455,6 +478,11 @@ namespace Undergrid.Expedition
         private void StoreFragment()
         {
             Asteroid delivered = Tow;
+            if (delivered.IsContractSample)
+            {
+                DeliverContractSample(delivered);
+                return;
+            }
             var shipment = new Dictionary<CargoKind, int>();
             foreach (RockCell cell in delivered.Cells.Values)
             {
@@ -474,6 +502,15 @@ namespace Undergrid.Expedition
             _field.RemoveBody(delivered);
             _effects.Pulse(_port.Dock, FlightEffects.SaleColor, 1.5f);
             Notify("Руда с глыбы на складе. Продажа у терминала");
+        }
+
+        private void DeliverContractSample(Asteroid sample)
+        {
+            if (!Contract.CanDeliver || !_field.RemoveBody(sample)) return;
+            _cable.Release();
+            Contract.TryComplete(Cargo);
+            _effects.Pulse(_ship.position, FlightEffects.SaleColor, 3f);
+            Notify("К-17 принят. Контракт выполнен");
         }
 
         private static CargoKind CargoType(ElementDefinition material) => new(material.Id, material.Id.ToLowerInvariant() switch
@@ -500,6 +537,11 @@ namespace Undergrid.Expedition
         {
             if (cell != _target) CancelDig();
             if (cell == null || !cell.Active) return;
+            if (cell.Owner.IsContractSample)
+            {
+                Notify("К-17 нужен целиком. Используйте трос");
+                return;
+            }
 
             var material = cell.Material;
             if (!Cargo.CanMine(material.Value, material.EnergyCost))

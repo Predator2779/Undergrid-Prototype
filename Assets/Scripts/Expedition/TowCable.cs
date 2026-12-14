@@ -10,19 +10,25 @@ namespace Undergrid.Expedition
         private readonly LineRenderer _line;
         private readonly OreField _field;
         private readonly float _range;
-        private readonly float _capacity;
+        private readonly float _baseCapacity;
+        private readonly float _reinforcedCapacity;
+        private readonly RecoveryContract _contract;
         private const float WorkingLength = 2.8f;
         private const int Segments = 12;
 
         internal Asteroid Load { get; private set; }
-        internal float LoadRatio => Load ? Load.Body.mass / _capacity : 0;
+        private float Capacity => _contract.Reinforced ? _reinforcedCapacity : _baseCapacity;
+        internal float LoadRatio => Load ? Load.Body.mass / Capacity : 0;
 
-        internal TowCable(Rigidbody2D ship, OreField field, float range, float capacity, Material material)
+        internal TowCable(Rigidbody2D ship, OreField field, float range, float baseCapacity,
+            float reinforcedCapacity, RecoveryContract contract, Material material)
         {
             _ship = ship;
             _field = field;
             _range = range;
-            _capacity = capacity;
+            _baseCapacity = baseCapacity;
+            _reinforcedCapacity = reinforcedCapacity;
+            _contract = contract;
             _joint = ship.gameObject.AddComponent<DistanceJoint2D>();
             _joint.enabled = false;
             _joint.autoConfigureConnectedAnchor = false;
@@ -53,8 +59,10 @@ namespace Undergrid.Expedition
             var hit = Physics2D.Raycast(_ship.position, aim - _ship.position, _range, _field.RockMask);
             if (!hit.rigidbody || !hit.rigidbody.TryGetComponent(out Asteroid target))
                 return $"Наведите на обломок в пределах {_range:0.#} м";
-            if (target.Body.mass > _capacity)
-                return $"Масса {target.Body.mass:0.#} / {_capacity:0.#} т. Отделите меньший кусок";
+            if (target.IsContractSample && !_contract.Reinforced)
+                return $"К-17 · {target.Body.mass:0.#} т. Купите усиленный трос на станции";
+            if (target.Body.mass > Capacity)
+                return $"Масса {target.Body.mass:0.#} / {Capacity:0.#} т. Отделите меньший кусок";
 
             Load = target;
             _joint.connectedBody = target.Body;

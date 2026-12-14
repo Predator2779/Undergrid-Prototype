@@ -128,6 +128,15 @@ namespace Undergrid.Expedition
             return true;
         }
 
+        internal bool TrySpend(int amount)
+        {
+            if (amount <= 0 || amount > Credits) return false;
+            Credits -= amount;
+            return true;
+        }
+
+        internal void AddCredits(int amount) => Credits += amount;
+
         /// <summary>Разгружает трюм целиком в сценариях без терминала.</summary>
         public int Sell(bool atStation, int deliveredValue = 0)
         {

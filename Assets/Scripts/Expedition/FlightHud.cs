@@ -47,6 +47,8 @@ namespace Undergrid.Expedition
                 cargo.OnBoard ? _flight.Fuel : cargo.Charge, Aqua);
 
             DrawCompass(width - 89, 180);
+            Card(new Rect(18, 110, 388, 32), Aqua);
+            Text(new Rect(30, 111, 369, 29), _flight.ContractObjective, Aqua, _small);
             string hint = _flight.Notice ?? _flight.NearbyAction;
             if (hint != null)
             {
@@ -95,7 +97,12 @@ namespace Undergrid.Expedition
             Vector2 station = _flight.StationOffset;
             Mark(x, y, radius - 5, station, "С", Aqua);
             if (_flight.Cargo.OnBoard)
-                Mark(x, y, radius - 10, _flight.RockOffset, "А", Amber);
+            {
+                if (!_flight.Contract.Reinforced || _flight.Contract.Completed)
+                    Mark(x, y, radius - 10, _flight.RockOffset, "А", Amber);
+                if (_flight.SampleOffset is Vector2 sample)
+                    Mark(x, y, radius - 16, sample, "К", Color.white);
+            }
             else if (_flight.Docked)
                 Mark(x, y, radius - 10, _flight.DockOffset, "Т", Amber);
             else

@@ -31,6 +31,9 @@ namespace Undergrid.Expedition
         public int RemainingOre { get; private set; }
         public IReadOnlyList<Asteroid> Bodies => _bodies;
         public int RockMask => 1 << gameObject.layer;
+        internal Asteroid ContractSample { get; private set; }
+        [SerializeField, Tooltip("Положение образца К-17 относительно первого астероида")]
+        private Vector2 _sampleOffset = new(-17, 19);
 
         private static readonly Color[] ShellColors =
         {
@@ -54,6 +57,25 @@ namespace Undergrid.Expedition
                 int size = i % 7 == 0 ? random.Next(17, 24) : random.Next(3, 14);
                 GenerateRock(center, size, i + 1);
             }
+            GenerateContractSample();
+        }
+
+        private void GenerateContractSample()
+        {
+            // Девятнадцать клеток, из них семь рудных. При базовых массах образец весит 26 т.
+            Asteroid sample = CreateBody(transform.position + (Vector3)_sampleOffset, Quaternion.Euler(0, 0, 12), 1);
+            sample.IsContractSample = true;
+            sample.DisplayName = "Образец К-17";
+            sample.Survey.Material.SetColor("_ShellTint", new Color(0.35f, 0.30f, 0.15f));
+            foreach (var coord in HexUtils.GenerateHexagon(2))
+            {
+                int ring = Mathf.Max(Mathf.Abs(coord.q), Mathf.Abs(coord.r), Mathf.Abs(coord.q + coord.r));
+                AddCell(sample, coord.q, coord.r, ring <= 1 ? _silver : _rock);
+            }
+            sample.Recalculate(this);
+            sample.Body.linearVelocity = new Vector2(0.028f, 0.012f);
+            sample.Body.angularVelocity = 0.55f;
+            ContractSample = sample;
         }
 
         private void GenerateRock(Vector3 position, int radius, int index)
@@ -246,7 +268,7 @@ namespace Undergrid.Expedition
 
         internal bool TryExtract(RockCell cell, Sortie sortie)
         {
-            if (cell == null || !cell.Active || !cell.Owner) return false;
+            if (cell == null || !cell.Active || !cell.Owner || cell.Owner.IsContractSample) return false;
             ElementDefinition material = cell.Material;
             if (!sortie.CanMine(material.Value, material.EnergyCost) ||
                 !sortie.TryMine(0, material.EnergyCost)) return false;

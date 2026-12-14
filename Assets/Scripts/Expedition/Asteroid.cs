@@ -16,6 +16,7 @@ namespace Undergrid.Expedition
         internal Vector2 WorldCenter(RockCell cell) =>
             transform.TransformPoint(AsteroidGeometry.CellCenter(cell.Key, CellScale));
         internal bool IsFragment { get; set; }
+        internal bool IsContractSample { get; set; }
         internal int Profile { get; set; }
         internal string DisplayName { get; set; }
         public Rigidbody2D Body { get; private set; }

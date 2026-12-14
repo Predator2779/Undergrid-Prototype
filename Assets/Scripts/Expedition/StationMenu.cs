@@ -14,13 +14,17 @@ namespace Undergrid.Expedition
         private static readonly Color Primary = new(0.39f, 0.91f, 0.77f);
         private static readonly Color TextColor = new(0.89f, 0.93f, 0.98f);
         private static readonly Color Secondary = new(0.64f, 0.72f, 0.83f);
-        private static readonly string[] Tabs = { "Торговля", "Склад", "Улучшения", "Строительство" };
+        private static readonly string[] Tabs = { "Торговля", "Склад", "Улучшения", "Строительство", "Контракт" };
         private static readonly string[] Places = { "Ранец", "Трюм", "Склад" };
         private readonly GameObject _canvas;
         private readonly RectTransform _panel;
         private readonly Font _font;
         private RectTransform _content;
         private Sortie _cargo;
+        private RecoveryContract _contract;
+        private float _baseCapacity;
+        private float _reinforcedCapacity;
+        private float _sampleMass;
         private int _tab;
         private int _source = 1;
         private int _quantity = 1;
@@ -58,9 +62,13 @@ namespace Undergrid.Expedition
             Hide();
         }
 
-        internal void Show(Sortie cargo)
+        internal void Show(Sortie cargo, RecoveryContract contract, float capacity, float reinforcedCapacity, float sampleMass)
         {
             _cargo = cargo;
+            _contract = contract;
+            _baseCapacity = capacity;
+            _reinforcedCapacity = reinforcedCapacity;
+            _sampleMass = sampleMass;
             _canvas.SetActive(true);
             Refresh();
         }
@@ -90,11 +98,16 @@ namespace Undergrid.Expedition
                     Refresh();
                 }, _tab == i);
             }
-            if (_tab >= 2)
+            if (_tab == 2 || _tab == 4)
+            {
+                DrawRecovery();
+                return;
+            }
+            if (_tab == 3)
             {
                 var empty = Box(_content, "Состояние", new Rect(0.035f, 0.09f, 0.93f, 0.62f), Card);
                 Text(empty, new Rect(0.07f, 0.5f, 0.86f, 0.2f),
-                    _tab == 2 ? "Улучшения" : "Строительство", 30, TextColor, bold: true);
+                    "Строительство", 30, TextColor, bold: true);
                 Text(empty, new Rect(0.07f, 0.36f, 0.86f, 0.16f), "Пока нет доступных предложений", 18, Secondary);
                 return;
             }
@@ -169,6 +182,36 @@ namespace Undergrid.Expedition
             if (_message != null)
                 Text(details, new Rect(0.08f, 0.065f, 0.84f, 0.12f), _message, 17, Primary);
             Text(_content, new Rect(0.035f, 0.02f, 0.88f, 0.045f), "ESC   Закрыть терминал", 14, Secondary);
+        }
+
+        private void DrawRecovery()
+        {
+            var panel = Box(_content, "Заказ и оборудование", new Rect(0.035f, 0.09f, 0.93f, 0.62f), Card);
+            Text(panel, new Rect(0.06f, 0.77f, 0.88f, 0.16f),
+                _tab == 2 ? "Усиленный трос" : "Доставить образец К-17", 31, TextColor, bold: true);
+            Text(panel, new Rect(0.06f, 0.60f, 0.88f, 0.14f),
+                _contract.Completed ? $"Образец принят. Выплачено {_contract.Reward} кр."
+                : $"Целый образец · {_sampleMass:0.#} т     Награда · {_contract.Reward} кр.", 22, Primary);
+            Text(panel, new Rect(0.06f, 0.39f, 0.88f, 0.17f),
+                _contract.Reinforced
+                    ? $"Трос установлен · до {_reinforcedCapacity:0.#} т. Ищите К-17 по отметке К на компасе."
+                    : $"Грузоподъёмность  {_baseCapacity:0.#} → {_reinforcedCapacity:0.#} т. Для оплаты продайте руду.",
+                19, Secondary);
+
+            if (!_contract.Reinforced)
+            {
+                if (_cargo.Credits >= _contract.UpgradePrice)
+                {
+                    Action(panel, new Rect(0.06f, 0.14f, 0.37f, 0.17f),
+                        $"Купить трос · {_contract.UpgradePrice} кр.", () =>
+                        {
+                            _contract.TryBuyReinforcement(_cargo);
+                            Refresh();
+                        }, true);
+                }
+                else Text(panel, new Rect(0.06f, 0.15f, 0.88f, 0.15f),
+                    $"До покупки не хватает {_contract.UpgradePrice - _cargo.Credits} кр.", 20, TextColor);
+            }
         }
 
         private void Quantity(int desired, int limit)

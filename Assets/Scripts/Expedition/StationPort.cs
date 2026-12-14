@@ -20,7 +20,8 @@ namespace Undergrid.Expedition
             get => _menu.Visible;
             set { if (!value) _menu.Hide(); }
         }
-        internal void Open(Sortie cargo) => _menu.Show(cargo);
+        internal void Open(Sortie cargo, RecoveryContract contract, float capacity, float reinforcedCapacity,
+            float sampleMass) => _menu.Show(cargo, contract, capacity, reinforcedCapacity, sampleMass);
         internal Vector2 Dock => _root.TransformPoint(new Vector2(1.7f, SurfaceY + 1.21f));
         internal Vector2 Terminal => _root.TransformPoint(new Vector2(TerminalX, SurfaceY + 0.55f));
 
