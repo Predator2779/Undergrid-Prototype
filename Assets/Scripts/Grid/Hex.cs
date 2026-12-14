@@ -10,6 +10,9 @@ namespace Grid
         [SerializeField] private SpriteRenderer _renderer;
         [SerializeField] private HexData _data;
 
+        /// <summary>Порода, назначенная клетке при создании карты.</summary>
+        public ElementDefinition Definition => _data.Definition;
+
         private void OnValidate()
         {
             _renderer ??= GetComponent<SpriteRenderer>();
