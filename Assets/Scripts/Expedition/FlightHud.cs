@@ -18,6 +18,11 @@ namespace Undergrid.Expedition
 
         private void OnGUI()
         {
+            if (_flight.Port.IsOpen)
+            {
+                _flight.Port.Draw(_flight.Cargo);
+                return;
+            }
             if (Event.current.type != EventType.Repaint) return;
             _text ??= new GUIStyle(GUI.skin.label) { fontSize = 17 };
             _heading ??= new GUIStyle(_text) { fontStyle = FontStyle.Bold };
@@ -47,53 +52,51 @@ namespace Undergrid.Expedition
             Fill(new Rect(width - 228, 44, 197, 6), Color.gray);
             Fill(new Rect(width - 228, 44, 1.97f * energy, 6), energy > 25 ? Aqua : Amber);
 
-            Vector2 offset = _flight.LocalDestination;
-            string target = !cargo.OnBoard ? "Корабль" :
-                _flight.Returning ? "Станция" : "Астероид";
-            if (cargo.OnBoard ? !_flight.Returning || !_flight.AtStation : !_flight.NearShip)
+            DrawCompass(width - 91, 158);
+            string hint = _flight.Notice ?? _flight.NearbyAction;
+            if (hint != null)
             {
-                string horizontal = Mathf.Abs(offset.x) < 1 ? "" : offset.x > 0 ? " вправо" : " влево";
-                string vertical = Mathf.Abs(offset.y) < 1 ? "" : offset.y > 0 ? " вверх" : " вниз";
-                Label(24, 85, $"{target}    {offset.magnitude:0.0} м  /{horizontal}{vertical}", Aqua, _heading);
+                Fill(new Rect(width / 2 - 200, height - 79, 400, 40), Panel);
+                GUI.color = Amber;
+                GUI.Label(new Rect(width / 2 - 200, height - 76, 400, 32), hint, _center);
             }
-
-            Fill(new Rect(0, height - 79, width, 79), Panel);
-            GUI.color = Amber;
-            GUI.Label(new Rect(0, height - 74, width, 32), _flight.Notice ?? Hint(cargo), _center);
-            GUI.color = Color.white;
-            string controls = cargo.OnBoard ? "F   Выйти / продать       T   Зацепить" : "Ctrl   Сесть     Пробел   Ранец     ЛКМ   Копать     F   На борт";
-            if (_flight.Tow) controls = "F   Продать       T   Отцепить";
-            string move = _flight.Walking ? "A/D   Идти" : "WASD   Движение";
-            if (_flight.Walking) controls = "Пробел   Взлёт     ЛКМ   Копать     F   На борт";
-            GUI.Label(new Rect(0, height - 41, width, 30),
-                $"{move}       {controls}     ПКМ   Поворот     C   Сканер", _center);
             GUI.matrix = original;
             GUI.color = previous;
         }
 
-        private string Hint(Sortie cargo)
+        private void DrawCompass(float x, float y)
         {
-            if (!cargo.OnBoard)
+            const float radius = 53f;
+            Fill(new Rect(x - 71, y - 69, 142, 153), Panel);
+            GUI.color = Color.white;
+            for (int i = 0; i < 24; i++)
             {
-                if (_flight.NearShip && cargo.PackCount > 0)
-                    return "F   Перенести руду в трюм и вернуться на борт";
-                if (cargo.PackCount == cargo.PackSize || cargo.HoldCount + cargo.PackCount >= cargo.HoldSize)
-                    return "Вернитесь к кораблю и нажмите F для разгрузки";
-                return "C   Просканировать породу        ЛКМ   Раскопать";
+                float angle = i * Mathf.PI * 2 / 24;
+                Vector2 mark = new(x + radius * Mathf.Cos(angle), y + radius * Mathf.Sin(angle));
+                float size = i % 6 == 0 ? 4 : 2;
+                Fill(new Rect(mark.x - size / 2, mark.y - size / 2, size, size), Color.gray);
             }
-            if (_flight.Tow)
-            {
-                if (!_flight.AtStation) return "Доставьте глыбу на станцию";
-                return _flight.TowInPort ? "F   Сдать глыбу вместе с трюмом" : "Подтяните глыбу ближе к станции";
-            }
-            if (_flight.HasFragments && !_flight.AtStation)
-                return "Наведите на обломок и нажмите T для захвата тросом";
-            if (cargo.HoldCount > 0)
-                return _flight.AtStation ? "Нажмите F, чтобы продать груз" : "Доставьте руду на станцию";
-            if (_flight.Depleted) return "Жила исчерпана. Нажмите R, чтобы повторить рейс";
-            if (_flight.AtStation && cargo.Credits > 0)
-                return "Рейс завершён. Можно лететь за новой партией";
-            return "Подлетите к астероиду и нажмите F у поверхности";
+            Fill(new Rect(x - 2, y - 2, 4, 4), Color.white);
+
+            Vector2 station = _flight.StationOffset;
+            Mark(x, y, radius - 4, station, "С", Aqua);
+            if (_flight.Cargo.OnBoard)
+                Mark(x, y, radius - 11, _flight.RockOffset, "А", Amber);
+            else if (_flight.Docked)
+                Mark(x, y, radius - 11, _flight.DockOffset, "Т", Amber);
+            else
+                Mark(x, y, radius - 11, _flight.LocalDestination, "К", Amber);
+
+            string label = _flight.Docked ? "Платформа" : $"Станция {station.magnitude:0.0} м";
+            GUI.color = Aqua;
+            GUI.Label(new Rect(x - 70, y + 56, 140, 27), label, _center);
+        }
+
+        private void Mark(float x, float y, float radius, Vector2 direction, string label, Color color)
+        {
+            direction = direction.normalized;
+            GUI.color = color;
+            GUI.Label(new Rect(x + direction.x * radius - 12, y - direction.y * radius - 12, 24, 24), label, _center);
         }
 
         private static void Fill(Rect area, Color color)

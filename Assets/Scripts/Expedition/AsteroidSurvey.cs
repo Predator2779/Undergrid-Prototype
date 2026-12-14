@@ -12,7 +12,6 @@ namespace Undergrid.Expedition
         private const float GrowTime = 0.36f;
         private const float FadeTime = 1.1f;
         private static readonly int Excavation = Shader.PropertyToID("_Excavation");
-        private static readonly int WorldToLocal = Shader.PropertyToID("_RockWorldToLocal");
         private static readonly int Scan = Shader.PropertyToID("_Scan");
         private readonly Texture2D _mask;
         private Vector2 _scanCenter;
@@ -70,11 +69,10 @@ namespace Undergrid.Expedition
             _scanEnd = _scanStart + duration;
         }
 
-        internal void Draw(Matrix4x4 worldToLocal)
+        internal void Draw()
         {
             float growth = Mathf.SmoothStep(0, 1, Mathf.Clamp01((Time.time - _scanStart) / GrowTime));
             float fade = Mathf.SmoothStep(0, 1, Mathf.Clamp01((_scanEnd - Time.time) / FadeTime));
-            Material.SetMatrix(WorldToLocal, worldToLocal);
             Material.SetVector(Scan, new Vector4(_scanCenter.x, _scanCenter.y, _scanRadius * growth, fade));
         }
 

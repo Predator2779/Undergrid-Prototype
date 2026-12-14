@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Grid;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -18,7 +19,6 @@ namespace Undergrid.Expedition
         [SerializeField, Min(1), Tooltip("Скорость перевозчика в единицах в секунду")] private float _shipSpeed = 5f;
         [SerializeField, Min(1), Tooltip("Скорость старателя в единицах в секунду")] private float _minerSpeed = 3.8f;
 
-        private const float DockRadius = 3.3f;
         private const float BoardRadius = 2f;
         private const float ChargePerSecond = 2f;
         private const float FuelPerSecond = 1.6f;
@@ -32,7 +32,6 @@ namespace Undergrid.Expedition
         [SerializeField, Min(2), Tooltip("Время раскрытия сканером, с")] private float _scanDuration = 5f;
         private TowCable _cable;
         private ProspectorMotor _motor;
-        private Vector2 _cursor;
         private bool _land;
         private bool _boost;
         private bool _aiming;
@@ -54,7 +53,19 @@ namespace Undergrid.Expedition
         private float _cameraDamping = 0.22f;
         [SerializeField, Min(0.2f), Tooltip("Дальность подбора руды, м")]
         private float _pickupRadius = 1.25f;
-        private Hex _target;
+        private RockCell _target;
+        private RockCell _aimCell;
+        private StationPort _port;
+        private Vector2 _rotationTarget;
+        private Vector3 _lastPointer;
+        private bool _docked;
+        private bool _canDock;
+        private bool _canLandMiner;
+        internal StationPort Port => _port;
+        internal bool Docked => _docked;
+        internal Vector2 StationOffset => _camera.transform.InverseTransformDirection(_port.Dock - Pilot.position);
+        internal Vector2 DockOffset => _camera.transform.InverseTransformDirection(_port.Terminal - Pilot.position);
+        internal Vector2 RockOffset => _camera.transform.InverseTransformDirection(_field.NearestRock(Pilot.position) - Pilot.position);
         private Vector2 _direction;
         private float _digTime;
         private float _noticeUntil;
@@ -63,11 +74,11 @@ namespace Undergrid.Expedition
         public Sortie Cargo { get; private set; }
         public float Fuel { get; private set; } = 100;
         public float Progress { get; private set; }
-        public bool AtStation => Vector2.Distance(_ship.position, _station.position) <= DockRadius;
+        public bool AtStation => _docked;
         public bool NearShip => Vector2.Distance(_ship.position, _miner.position) <= BoardRadius;
         public Asteroid Tow => _cable.Load;
         public bool Returning => Cargo.HoldCount > 0 || Depleted || Tow;
-        public bool TowInPort => Tow && Vector2.Distance(Tow.Body.worldCenterOfMass, _station.position) <= 5.5f;
+        public bool TowInPort => Tow && Vector2.Distance(Tow.Body.worldCenterOfMass, _port.Dock) <= 6.5f;
         public bool HasFragments
         {
             get
@@ -81,8 +92,8 @@ namespace Undergrid.Expedition
         {
             get
             {
-                if (!Cargo.OnBoard) return _ship.position;
-                return Returning ? _station.position : _field.NearestRock(_ship.position);
+                if (!Cargo.OnBoard) return _docked ? _port.Terminal : _ship.position;
+                return Returning ? _port.Dock : _field.NearestRock(_ship.position);
             }
         }
         public Rigidbody2D Pilot => Cargo.OnBoard ? _ship : _miner;
@@ -93,6 +104,7 @@ namespace Undergrid.Expedition
 
         private void Awake()
         {
+            _port = new StationPort(_station, _field.gameObject.layer);
             Cargo = new Sortie(_packSize, _holdSize);
             _motor = new ProspectorMotor(_miner, _field);
             _cable = new TowCable(_ship, _field, _towRange, _towCapacity, _cableMaterial);
@@ -101,10 +113,16 @@ namespace Undergrid.Expedition
             _cameraAngle = _camera.transform.eulerAngles.z;
             _effects = new FlightEffects(transform, _miner, _cableMaterial);
             _ship.interpolation = _miner.interpolation = RigidbodyInterpolation2D.Interpolate;
+            LandShip(false);
         }
 
         private void Update()
         {
+            if (_port.IsOpen)
+            {
+                if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.F)) _port.IsOpen = false;
+                return;
+            }
             if (Input.GetKeyDown(KeyCode.R))
             {
                 SceneManager.LoadScene(gameObject.scene.name);
@@ -113,10 +131,24 @@ namespace Undergrid.Expedition
 
             Vector2 direction = new Vector2(
                 Axis(KeyCode.D, KeyCode.A), Axis(KeyCode.W, KeyCode.S));
-            Vector2 aim = _camera.ScreenToWorldPoint(Input.mousePosition);
-            _aiming = Input.GetMouseButton(1);
+            Vector3 pointer = Input.mousePosition;
+            Vector2 aim = _camera.ScreenToWorldPoint(pointer);
+            bool aiming = Input.GetMouseButton(1);
+            // Удерживаем последнюю мировую цель, пока курсор неподвижен. Поворот камеры сам не сдвигает цель.
+            if (aiming && (!_aiming || (pointer - _lastPointer).sqrMagnitude >= 1))
+            {
+                _rotationTarget = aim;
+                _lastPointer = pointer;
+            }
+            _aiming = aiming;
             _land = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
             _boost = Input.GetKey(KeyCode.Space);
+            _canDock = Cargo.OnBoard && !_docked && _port.CanLand(_ship);
+            _canLandMiner = !Cargo.OnBoard && !Walking &&
+                Physics2D.OverlapCircle(_miner.position, 0.36f, _field.RockMask);
+            if (Cargo.OnBoard && _docked && Input.GetKeyDown(KeyCode.Space)) LiftShip();
+            else if (_canDock && _land) LandShip(true);
+            _port.UpdateLight(_canDock, _docked);
             _zoom = Mathf.Clamp(_zoom - Input.mouseScrollDelta.y * 0.85f, _nearZoom, Mathf.Max(_nearZoom, _farZoom));
             if (!Cargo.OnBoard)
                 _miner.GetComponent<SpriteRenderer>().flipX = _miner.transform.InverseTransformPoint(aim).x < 0;
@@ -142,7 +174,6 @@ namespace Undergrid.Expedition
         /// <param name="seconds">Длительность кадра в секундах.</param>
         public void Step(Vector2 direction, Vector2 aim, bool interact, bool dig, float seconds)
         {
-            _cursor = aim;
             _direction = Vector2.ClampMagnitude(direction, 1);
             if (interact)
             {
@@ -158,7 +189,8 @@ namespace Undergrid.Expedition
 
             if (_boost || !Walking)
                 Cargo.UseThruster((_boost ? 1.8f : _direction.magnitude) * seconds * ChargePerSecond);
-            Mine(dig ? _field.Locate(_miner.position, aim, _reach) : null, seconds);
+            _aimCell = _field.Locate(_miner.position, aim, _reach);
+            Mine(dig ? _aimCell : null, seconds);
             if (Cargo.Charge <= 0) Board("Ранец разряжен. Автовозврат на борт");
         }
 
@@ -185,8 +217,7 @@ namespace Undergrid.Expedition
             Fuel = Mathf.Max(0, Fuel - _direction.magnitude * seconds * cost);
             if (Fuel > 0) return;
             _cable.Release();
-            _ship.position = (Vector2)_station.position + Vector2.right * 2.5f;
-            _ship.linearVelocity = Vector2.zero;
+            LandShip(false);
             Fuel = 100;
             Notify("Аварийная буксировка на станцию");
         }
@@ -195,18 +226,21 @@ namespace Undergrid.Expedition
         {
             _cable.Winch();
             float speed = _shipSpeed / (1 + 0.6f * _cable.LoadRatio);
-            Vector2 flightInput = _camera.transform.TransformDirection(_direction);
+            Vector2 flightInput = Pilot.transform.TransformDirection(_direction);
             Vector2 shipVelocity = Cargo.OnBoard ? flightInput * speed : Vector2.zero;
-            float steer = Cargo.OnBoard && _aiming
-                ? ProspectorMotor.TurnTo(_ship, _cursor, _turnSpeed, Vector2.right) : 0;
-            Vector2 drive = ProspectorMotor.Steer(_ship, shipVelocity, _field.GravityAt(_ship.position),
-                _shipAcceleration / (1 + _cable.LoadRatio));
-            _effects.Exhaust(_ship, drive, steer, true);
+            float steer = Cargo.OnBoard && !_docked && _aiming
+                ? ProspectorMotor.TurnTo(_ship, _rotationTarget, _turnSpeed, Vector2.right) : 0;
+            if (!_docked)
+            {
+                Vector2 drive = ProspectorMotor.Steer(_ship, shipVelocity, _field.GravityAt(_ship.position),
+                    _shipAcceleration / (1 + _cable.LoadRatio), _field.SectorRadius);
+                _effects.Exhaust(_ship, drive, steer, true);
+            }
             if (Cargo.OnBoard) return;
 
             float previousAngle = _miner.rotation;
             bool walking = _motor.Walking;
-            _motor.Move(walking ? _direction : flightInput, _land, _boost, _aiming, _cursor,
+            _motor.Move(walking ? _direction : flightInput, _land, _boost, _aiming, _rotationTarget,
                 _minerSpeed, _turnSpeed, _surfaceTolerance);
             if (walking != _motor.Walking)
                 _effects.Pulse(_miner.position, FlightEffects.ScanColor, 0.42f);
@@ -217,7 +251,7 @@ namespace Undergrid.Expedition
         private void LateUpdate()
         {
             _cable.Draw();
-            _cameraAngle = Mathf.SmoothDampAngle(_cameraAngle, Walking ? _miner.rotation : 0,
+            _cameraAngle = Mathf.SmoothDampAngle(_cameraAngle, Pilot.rotation,
                 ref _cameraAngleVelocity, _cameraDamping * 1.5f);
             _camera.transform.rotation = Quaternion.Euler(0, 0, _cameraAngle);
             _camera.orthographicSize = Mathf.SmoothDamp(_camera.orthographicSize, _zoom,
@@ -226,40 +260,69 @@ namespace Undergrid.Expedition
                 ref _cameraVelocity, _cameraDamping);
             _camera.transform.position = new Vector3(center.x, center.y, -10);
             Vector2 aim = _camera.ScreenToWorldPoint(Input.mousePosition);
-            _effects.Aim(!Cargo.OnBoard, _miner.transform.position, aim, _reach, _field.RockMask, _target, Progress);
+            _effects.Aim(!Cargo.OnBoard && !_port.IsOpen, _miner.transform.position, aim, _reach, _field.RockMask, _target, Progress);
+        }
+
+        internal string NearbyAction
+        {
+            get
+            {
+                if (Cargo.OnBoard)
+                {
+                    if (_docked) return Tow ? "F · Разгрузить трос" : "F · Выйти     Пробел · Взлететь";
+                    return _canDock ? "Ctrl · Посадить корабль" : null;
+                }
+                if (_docked && _port.NearTerminal(_miner.position)) return "F · Терминал";
+                if (NearShip) return "F · На борт";
+                if (_canLandMiner) return "Ctrl · Приземлиться";
+                if (_aimCell != null && _aimCell.Active) return "ЛКМ · Копать";
+                return null;
+            }
+        }
+
+        private void LandShip(bool feedback)
+        {
+            _docked = true;
+            _ship.linearVelocity = Vector2.zero;
+            _ship.angularVelocity = 0;
+            _ship.bodyType = RigidbodyType2D.Kinematic;
+            _ship.position = _port.Dock;
+            _ship.rotation = 0;
+            _ship.transform.SetPositionAndRotation(_port.Dock, Quaternion.identity);
+            Fuel = 100;
+            if (feedback) _effects.Pulse(_port.Dock, FlightEffects.ScanColor, 1.5f);
+        }
+
+        private void LiftShip()
+        {
+            _docked = false;
+            _ship.bodyType = RigidbodyType2D.Dynamic;
+            _ship.linearVelocity = Vector2.up * 1.4f;
         }
 
         private void Interact()
         {
             if (!Cargo.OnBoard)
             {
-                if (NearShip) Board("Груз в трюме. Ранец заряжен");
-                else Notify("Подлетите ближе к кораблю");
+                if (_docked && _port.NearTerminal(_miner.position))
+                {
+                    CancelDig();
+                    _port.IsOpen = true;
+                    _direction = Vector2.zero;
+                    _boost = _aiming = _land = false;
+                }
+                else if (NearShip) Board("Старатель на борту. Ранец заряжен");
                 return;
             }
 
             if (Tow)
             {
-                if (!AtStation || !TowInPort)
+                if (!_docked || !TowInPort)
                 {
-                    Notify("Подведите груз к станции или отцепите трос клавишей T");
+                    Notify("Посадите корабль и подтяните фрагмент к платформе");
                     return;
                 }
-
-                Asteroid delivered = Tow;
-                _cable.Release();
-                if (_field.RemoveBody(delivered))
-                {
-                    _effects.Pulse(_station.position, FlightEffects.SaleColor, 1.8f);
-                    Notify($"Глыба и трюм проданы на {Cargo.Sell(AtStation, delivered.Value)} кр.");
-                }
-                return;
-            }
-
-            if (AtStation && Cargo.HoldCount > 0)
-            {
-                _effects.Pulse(_station.position, FlightEffects.SaleColor, 1.8f);
-                Notify($"Продано на {Cargo.Sell(AtStation)} кр.");
+                StoreFragment();
                 return;
             }
 
@@ -269,7 +332,7 @@ namespace Undergrid.Expedition
                 return;
             }
 
-            if (!Cargo.TryLeave())
+            if (!Cargo.TryLeave(_docked))
             {
                 Notify("Трюм полон. Вернитесь на станцию");
                 return;
@@ -281,6 +344,13 @@ namespace Undergrid.Expedition
             _motor.Reset();
             _miner.linearVelocity = _ship.GetPointVelocity(exit);
             Physics2D.SyncTransforms();
+            if (_docked)
+            {
+                _miner.position = new Vector2(exit.x, _port.Dock.y - 0.90f);
+                _miner.transform.position = _miner.position;
+                Physics2D.SyncTransforms();
+                _motor.Move(Vector2.zero, true, false, false, Vector2.zero, _minerSpeed, _turnSpeed, _surfaceTolerance);
+            }
             _effects.Pulse(exit, FlightEffects.ScanColor, 0.55f);
             _noticeUntil = 0;
         }
@@ -292,7 +362,8 @@ namespace Undergrid.Expedition
             Vector2 center = _ship.transform.TransformPoint(hull.offset);
             for (int i = 0; i < 8; i++)
             {
-                Vector2 normal = Quaternion.Euler(0, 0, _ship.rotation + i * 45f) * Vector2.up;
+                Vector2 side = _docked ? Vector2.left : Vector2.up;
+                Vector2 normal = Quaternion.Euler(0, 0, _ship.rotation + i * 45f) * side;
                 exit = center + normal * clearance;
                 if (!Physics2D.OverlapCircle(exit, 0.27f, _field.RockMask)) return true;
             }
@@ -300,6 +371,38 @@ namespace Undergrid.Expedition
             exit = default;
             return false;
         }
+
+        private void StoreFragment()
+        {
+            Asteroid delivered = Tow;
+            var shipment = new Dictionary<CargoKind, int>();
+            foreach (RockCell cell in delivered.Cells.Values)
+            {
+                if (cell.Material.Value <= 0) continue;
+                CargoKind kind = CargoType(cell.Material);
+                shipment.TryGetValue(kind, out int count);
+                shipment[kind] = count + 1;
+            }
+
+            if (!Cargo.StoreRecovered(shipment))
+            {
+                Notify("На складе нет места для всей глыбы");
+                return;
+            }
+
+            _cable.Release();
+            _field.RemoveBody(delivered);
+            _effects.Pulse(_port.Dock, FlightEffects.SaleColor, 1.5f);
+            Notify("Руда с глыбы на складе. Продажа у терминала");
+        }
+
+        private static CargoKind CargoType(ElementDefinition material) => new(material.Id, material.Id.ToLowerInvariant() switch
+        {
+            "copper" => "Медь",
+            "silver" => "Серебро",
+            "amethyst" => "Аметист",
+            _ => material.Id
+        }, material.Value);
 
         private void Board(string message)
         {
@@ -310,12 +413,12 @@ namespace Undergrid.Expedition
             Notify(message);
         }
 
-        private void Mine(Hex cell, float seconds)
+        private void Mine(RockCell cell, float seconds)
         {
             if (cell != _target) CancelDig();
-            if (!cell) return;
+            if (cell == null || !cell.Active) return;
 
-            var material = _field.MaterialAt(cell);
+            var material = cell.Material;
             if (!Cargo.CanMine(material.Value, material.EnergyCost))
             {
                 CancelDig();
@@ -326,19 +429,18 @@ namespace Undergrid.Expedition
             _target = cell;
             _digTime += seconds;
             Progress = Mathf.Clamp01(_digTime / Mathf.Max(0.01f, material.DigTime));
-            _field.Paint(cell, Progress);
             if (Progress < 1) return;
             int bodyCount = _field.Bodies.Count;
-            Vector2 center = cell.transform.position;
-            var body = cell.GetComponentInParent<Asteroid>().Body;
+            Vector2 center = cell.Owner.WorldCenter(cell);
+            var body = cell.Owner.Body;
             Vector2 drift = body.GetPointVelocity(center);
-            var sprite = cell.GetComponent<SpriteRenderer>().sprite;
-            Vector3 scale = cell.transform.lossyScale;
-            if (_field.TryExtract(cell, Cargo, false))
+            var sprite = cell.Material.Sprite;
+            Vector3 scale = Vector3.one * cell.Owner.CellScale;
+            if (_field.TryExtract(cell, Cargo))
             {
                 Color tint = _field.OreTint(material);
                 if (material.Value > 0)
-                    _effects.Drop(sprite, tint, scale, center, drift, _miner.position, material.Value);
+                    _effects.Drop(sprite, tint, scale, center, drift, _miner.position, CargoType(material));
                 bool split = _field.Bodies.Count > bodyCount;
                 float size = split ? 0.95f : 0.36f;
                 _effects.Burst(center, tint, size);
@@ -349,7 +451,6 @@ namespace Undergrid.Expedition
 
         private void CancelDig()
         {
-            if (_target) _field.Paint(_target, 0);
             _target = null;
             _digTime = 0;
             Progress = 0;
@@ -362,6 +463,8 @@ namespace Undergrid.Expedition
             _direction = Vector2.zero;
             if (Cargo != null && Pilot) Pilot.linearVelocity = Vector2.zero;
         }
+
+        private void OnDestroy() => _port?.Release();
 
         private void Notify(string message)
         {

@@ -458,7 +458,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 85e687d642f66094080705c610fa99f3, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  _prefab: {fileID: 2532624140146265037, guid: a3e04725adfe1f94eb0422d7ee3d37b0, type: 3}
+  _seed: 913
+  _sectorRadius: 60
   _rock: {fileID: 11400000, guid: 0f57bca879a8dd744a0ec30ab86a6fc7, type: 2}
   _ore: {fileID: 11400000, guid: fb45d2eeee95acf428c322b2d79df37a, type: 2}
   _radius: 30

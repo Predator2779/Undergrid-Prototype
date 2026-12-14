@@ -27,7 +27,7 @@ namespace Undergrid.Expedition
             internal Transform View;
             internal Vector2 Velocity;
             internal float ReadyAt;
-            internal int Value;
+            internal CargoKind Kind;
         }
 
         internal FlightEffects(Transform root, Rigidbody2D miner, Material material)
@@ -47,7 +47,7 @@ namespace Undergrid.Expedition
             _vapor = CreateVapor();
         }
 
-        internal void Aim(bool visible, Vector2 origin, Vector2 cursor, float reach, int mask, Hex target, float progress)
+        internal void Aim(bool visible, Vector2 origin, Vector2 cursor, float reach, int mask, RockCell target, float progress)
         {
             Vector2 direction = (cursor - origin).normalized;
             float distance = Mathf.Min(reach, Vector2.Distance(origin, cursor));
@@ -69,16 +69,16 @@ namespace Undergrid.Expedition
                 dash.SetPosition(1, origin + Mathf.Min(start + DashLength, distance) * direction);
             }
 
-            _indicator.enabled = visible && target && progress > 0;
+            _indicator.enabled = visible && target != null && target.Active && progress > 0;
             if (!_indicator.enabled) return;
-            _indicator.sprite = target.GetComponent<SpriteRenderer>().sprite;
+            _indicator.sprite = target.Material.Sprite;
             _indicator.color = new Color(1f, 0.83f, 0.46f, 0.92f);
-            _indicator.transform.SetPositionAndRotation(target.transform.position, target.transform.rotation);
-            _indicator.transform.localScale = target.transform.lossyScale * progress;
+            _indicator.transform.SetPositionAndRotation(target.Owner.WorldCenter(target), target.Owner.transform.rotation);
+            _indicator.transform.localScale = Vector3.one * (target.Owner.CellScale * progress);
         }
 
         internal void Drop(Sprite sprite, Color color, Vector3 scale, Vector2 center, Vector2 drift,
-            Vector2 miner, int value)
+            Vector2 miner, CargoKind kind)
         {
             SpriteRenderer view = CreateSprite("Добытая руда");
             view.sprite = sprite;
@@ -91,7 +91,7 @@ namespace Undergrid.Expedition
             _ore.Add(new LooseOre
             {
                 View = view.transform,
-                Value = value,
+                Kind = kind,
                 ReadyAt = Time.time + PickupDelay,
                 Velocity = drift + (miner - center).normalized * 0.95f + Random.insideUnitCircle * 0.25f
             });
@@ -105,7 +105,7 @@ namespace Undergrid.Expedition
                 drop.View.position += (Vector3)(drop.Velocity * Time.deltaTime);
                 drop.Velocity *= Mathf.Exp(-2f * Time.deltaTime);
                 if (cargo.OnBoard || Time.time < drop.ReadyAt ||
-                    Vector2.Distance(drop.View.position, _miner.position) > radius || !cargo.TryMine(drop.Value, 0))
+                    Vector2.Distance(drop.View.position, _miner.position) > radius || !cargo.TryMine(drop.Kind, 0))
                     continue;
 
                 _ore.RemoveAt(i);

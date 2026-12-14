@@ -65,8 +65,8 @@ namespace Undergrid.Expedition
 
                 _groundAngle = _ground.rotation;
                 _lastGround = _ground;
-                Vector2 target = Vector2.Lerp(_normal,
-                    (_body.position - _ground.worldCenterOfMass).normalized, 0.78f).normalized;
+                Vector2 target = _ground.bodyType == RigidbodyType2D.Static ? _normal :
+                    Vector2.Lerp(_normal, (_body.position - _ground.worldCenterOfMass).normalized, 0.78f).normalized;
                 _surfaceUp = Vector2.Lerp(_surfaceUp, target, 1 - Mathf.Exp(-NormalDamping * Time.fixedDeltaTime)).normalized;
                 float angle = Vector2.SignedAngle(Vector2.up, _surfaceUp);
                 float error = Mathf.DeltaAngle(_body.rotation, angle);
@@ -87,7 +87,7 @@ namespace Undergrid.Expedition
                 desired = _body.linearVelocity.sqrMagnitude > 0.09f
                     ? _body.linearVelocity.normalized : (Vector2)_body.transform.up;
             Thrust = Steer(_body, desired * speed * (boost ? 1.65f : 1f),
-                _field.GravityAt(_body.position), boost ? 18f : 8f);
+                _field.GravityAt(_body.position), boost ? 18f : 8f, _field.SectorRadius);
         }
 
         internal static float TurnTo(Rigidbody2D body, Vector2 cursor, float speed, Vector2 forward)
@@ -138,7 +138,7 @@ namespace Undergrid.Expedition
                 sum += delta.normalized * Mathf.Max(0.001f, _radius + GripGap - delta.magnitude);
             }
             _normal = sum.normalized;
-            if (landing)
+            if (landing && support.bodyType == RigidbodyType2D.Dynamic)
             {
                 Vector2 approach = _body.linearVelocity - support.GetPointVelocity(_body.position);
                 float closingSpeed = Mathf.Min(0, Vector2.Dot(approach, _normal));
@@ -147,9 +147,9 @@ namespace Undergrid.Expedition
             }
         }
 
-        internal static Vector2 Steer(Rigidbody2D body, Vector2 desired, Vector2 gravity, float limit)
+        internal static Vector2 Steer(Rigidbody2D body, Vector2 desired, Vector2 gravity, float limit, float sectorRadius)
         {
-            if (body.position.magnitude > OreField.SectorRadius &&
+            if (body.position.magnitude > sectorRadius &&
                 Vector2.Dot(body.position, desired) > 0)
                 desired = Vector2.zero;
 

@@ -4,13 +4,17 @@ using UnityEngine;
 
 namespace Undergrid.Expedition
 {
-    /// <summary>Физика одной связной группы. Дочерние гексы используют общее тело и свои коллайдеры.</summary>
+    /// <summary>Физика одной связной группы. Гексы хранятся как данные, поверхность имеет общий меш и контур.</summary>
     [RequireComponent(typeof(Rigidbody2D))]
     public sealed class Asteroid : MonoBehaviour
     {
         private const float CellInertia = 0.1f;
-        internal readonly Dictionary<(int q, int r), Hex> Cells = new();
+        internal readonly Dictionary<(int q, int r), RockCell> Cells = new();
         internal AsteroidSurvey Survey { get; set; }
+        internal AsteroidGeometry Geometry { get; set; }
+        internal float CellScale { get; set; }
+        internal Vector2 WorldCenter(RockCell cell) =>
+            transform.TransformPoint(AsteroidGeometry.CellCenter(cell.Key, CellScale));
         internal bool IsFragment { get; set; }
         public Rigidbody2D Body { get; private set; }
         public int Value { get; private set; }
@@ -26,23 +30,27 @@ namespace Undergrid.Expedition
             Body.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
         }
 
-        private void LateUpdate() => Survey.Draw(transform.worldToLocalMatrix);
+        private void LateUpdate() => Survey.Draw();
 
-        private void OnDestroy() => Survey?.Release();
+        private void OnDestroy()
+        {
+            Survey?.Release();
+            Geometry?.Release();
+        }
 
-        // Центр и момент считаем по составу породы. Weight у описания гекса задаёт частоту генерации.
+        // Центр и момент считаем по составу и координатам гексов.
         internal void Recalculate(OreField field)
         {
             float mass = 0;
             Vector2 sum = Vector2.zero;
             Value = 0;
             OreCount = 0;
-            foreach (Hex cell in Cells.Values)
+            foreach (RockCell cell in Cells.Values)
             {
                 float weight = field.MassOf(cell);
                 mass += weight;
-                sum += weight * (Vector2)cell.transform.localPosition;
-                int value = field.MaterialAt(cell).Value;
+                sum += weight * AsteroidGeometry.CellCenter(cell.Key, CellScale);
+                int value = cell.Material.Value;
                 Value += value;
                 if (value > 0) OreCount++;
             }
@@ -50,13 +58,14 @@ namespace Undergrid.Expedition
             Vector2 center = sum / mass;
             float inertia = 0;
             Radius = 0;
-            foreach (Hex cell in Cells.Values)
+            foreach (RockCell cell in Cells.Values)
             {
-                Vector2 offset = (Vector2)cell.transform.localPosition - center;
+                Vector2 offset = AsteroidGeometry.CellCenter(cell.Key, CellScale) - center;
                 inertia += field.MassOf(cell) * (offset.sqrMagnitude + CellInertia);
                 Radius = Mathf.Max(Radius, offset.magnitude + 0.5f * field.CellScale);
             }
 
+            Geometry.Rebuild(Cells, CellScale);
             Body.mass = mass;
             Body.centerOfMass = center;
             Body.inertia = inertia;
