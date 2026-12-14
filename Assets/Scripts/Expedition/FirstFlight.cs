@@ -22,7 +22,10 @@ namespace Undergrid.Expedition
         private const float BoardRadius = 2f;
         private const float ChargePerSecond = 2f;
         private const float FuelPerSecond = 1.6f;
-        private const float SectorRadius = 21f;
+        [SerializeField, Min(1), Tooltip("Скорость разворота в градусах в секунду")]
+        private float _turnSpeed = 115f;
+        private ProspectorMotor _motor;
+        private float _turn;
         private Hex _target;
         private Vector2 _direction;
         private float _digTime;
@@ -40,16 +43,19 @@ namespace Undergrid.Expedition
             get
             {
                 if (!Cargo.OnBoard) return _ship.position;
-                return Returning ? _station.position : _field.transform.position;
+                return Returning ? _station.position : _field.NearestOre(_ship.position);
             }
         }
         public Rigidbody2D Pilot => Cargo.OnBoard ? _ship : _miner;
         public string Notice => Time.time < _noticeUntil ? _notice : null;
         public bool Depleted => _field.RemainingOre == 0;
+        public bool Walking => !Cargo.OnBoard && _motor.Walking;
+        public Vector2 LocalDestination => _camera.transform.InverseTransformDirection(Destination - Pilot.position);
 
         private void Awake()
         {
             Cargo = new Sortie(_packSize, _holdSize);
+            _motor = new ProspectorMotor(_miner, _field);
             _miner.gameObject.SetActive(false);
         }
 
@@ -64,7 +70,8 @@ namespace Undergrid.Expedition
             Vector2 direction = new Vector2(
                 Axis(KeyCode.D, KeyCode.A), Axis(KeyCode.W, KeyCode.S));
             Vector2 aim = _camera.ScreenToWorldPoint(Input.mousePosition);
-            Step(direction, aim, Input.GetKeyDown(KeyCode.E), Input.GetMouseButton(0), Time.deltaTime);
+            Step(direction, aim, Input.GetKeyDown(KeyCode.F), Input.GetMouseButton(0), Time.deltaTime,
+                Axis(KeyCode.Q, KeyCode.E));
         }
 
         private static int Axis(KeyCode positive, KeyCode negative) =>
@@ -76,8 +83,10 @@ namespace Undergrid.Expedition
         /// <param name="interact">Однократное нажатие действия.</param>
         /// <param name="dig">Удержание инструмента.</param>
         /// <param name="seconds">Длительность кадра в секундах.</param>
-        public void Step(Vector2 direction, Vector2 aim, bool interact, bool dig, float seconds)
+        /// <param name="turn">Вращение в невесомости от −1 до 1.</param>
+        public void Step(Vector2 direction, Vector2 aim, bool interact, bool dig, float seconds, float turn = 0)
         {
+            _turn = Mathf.Clamp(turn, -1, 1);
             _direction = Vector2.ClampMagnitude(direction, 1);
             if (interact)
             {
@@ -91,7 +100,8 @@ namespace Undergrid.Expedition
                 return;
             }
 
-            Cargo.UseThruster(_direction.magnitude * seconds * ChargePerSecond);
+            if (!Walking || _direction.y > 0)
+                Cargo.UseThruster(_direction.magnitude * seconds * ChargePerSecond);
             Mine(dig ? _field.Locate(_miner.position, aim, _reach) : null, seconds);
             if (Cargo.Charge <= 0) Board("Ранец разряжен. Автовозврат на борт");
         }
@@ -114,15 +124,14 @@ namespace Undergrid.Expedition
 
         private void FixedUpdate()
         {
-            Rigidbody2D body = Pilot;
-            Vector2 velocity = _direction * (Cargo.OnBoard ? _shipSpeed : _minerSpeed);
-            if (body.position.magnitude > SectorRadius && Vector2.Dot(body.position, velocity) > 0)
-                velocity = Vector2.zero;
-            body.linearVelocity = velocity;
+            Vector2 shipVelocity = Cargo.OnBoard ? _direction * _shipSpeed : Vector2.zero;
+            ProspectorMotor.Steer(_ship, shipVelocity, _field.GravityAt(_ship.position));
+            if (!Cargo.OnBoard) _motor.Move(_direction, _turn * _turnSpeed, _minerSpeed);
         }
 
         private void LateUpdate()
         {
+            _camera.transform.rotation = Quaternion.Euler(0, 0, Pilot.rotation);
             float size = Cargo.OnBoard ? 6.5f : 4.2f;
             _camera.orthographicSize = Mathf.Lerp(_camera.orthographicSize, size, 1 - Mathf.Exp(-7 * Time.deltaTime));
             _camera.transform.position = new Vector3(Pilot.position.x, Pilot.position.y, -10);
@@ -157,9 +166,9 @@ namespace Undergrid.Expedition
             }
 
             _ship.linearVelocity = Vector2.zero;
-            _ship.bodyType = RigidbodyType2D.Kinematic;
             _miner.position = exit;
             _miner.gameObject.SetActive(true);
+            _motor.Reset();
             _miner.linearVelocity = Vector2.zero;
             _noticeUntil = 0;
         }
@@ -169,7 +178,6 @@ namespace Undergrid.Expedition
             CancelDig();
             Cargo.Board();
             _miner.gameObject.SetActive(false);
-            _ship.bodyType = RigidbodyType2D.Dynamic;
             Notify(message);
         }
 

@@ -32,7 +32,7 @@ namespace Undergrid.Expedition
             Sortie cargo = _flight.Cargo;
             Fill(new Rect(0, 0, width, 72), Panel);
             Label(24, 9, "UNDERGRID", Aqua, _heading);
-            Label(24, 36, cargo.OnBoard ? "ПЕРЕВОЗЧИК" : "СТАРАТЕЛЬ", Color.white, _text);
+            Label(24, 36, cargo.OnBoard ? "ПЕРЕВОЗЧИК" : _flight.Walking ? "НА ПОВЕРХНОСТИ" : "НЕВЕСОМОСТЬ", Color.white, _text);
             Label(212, 9, $"Трюм    {cargo.HoldCount} / {cargo.HoldSize}", Color.white, _text);
             Label(212, 36, $"Ранец    {cargo.PackCount} / {cargo.PackSize}", Color.white, _text);
             Label(420, 9, $"Груз    {cargo.CargoValue} кр.", Amber, _heading);
@@ -43,7 +43,7 @@ namespace Undergrid.Expedition
             Fill(new Rect(width - 228, 44, 197, 6), Color.gray);
             Fill(new Rect(width - 228, 44, 1.97f * energy, 6), energy > 25 ? Aqua : Amber);
 
-            Vector2 offset = _flight.Destination - _flight.Pilot.position;
+            Vector2 offset = _flight.LocalDestination;
             string target = !cargo.OnBoard ? "Корабль" :
                 _flight.Returning ? "Станция" : "Медная жила";
             if (cargo.OnBoard ? !_flight.Returning || !_flight.AtStation : !_flight.NearShip)
@@ -63,9 +63,11 @@ namespace Undergrid.Expedition
             GUI.color = Amber;
             GUI.Label(new Rect(0, height - 74, width, 32), _flight.Notice ?? Hint(cargo), _center);
             GUI.color = Color.white;
-            string controls = cargo.OnBoard ? "E   Выйти / продать" : "ЛКМ   Копать       E   На борт";
+            string controls = cargo.OnBoard ? "F   Выйти / продать" : "Q/E   Вращение       ЛКМ   Копать       F   На борт";
+            string move = _flight.Walking ? "A/D   Идти       W   Взлететь" : "WASD   Движение";
+            if (_flight.Walking) controls = "ЛКМ   Копать       F   На борт";
             GUI.Label(new Rect(0, height - 41, width, 30),
-                $"WASD   Движение       {controls}       R   Заново", _center);
+                $"{move}       {controls}       R   Заново", _center);
             GUI.matrix = original;
             GUI.color = previous;
         }
@@ -75,17 +77,17 @@ namespace Undergrid.Expedition
             if (!cargo.OnBoard)
             {
                 if (_flight.NearShip && cargo.PackCount > 0)
-                    return "E   Перенести руду в трюм и вернуться на борт";
+                    return "F   Перенести руду в трюм и вернуться на борт";
                 if (cargo.PackCount == cargo.PackSize || cargo.HoldCount + cargo.PackCount >= cargo.HoldSize)
-                    return "Вернитесь к кораблю и нажмите E для разгрузки";
+                    return "Вернитесь к кораблю и нажмите F для разгрузки";
                 return "Подлетите к оранжевой жиле и удерживайте ЛКМ";
             }
             if (cargo.HoldCount > 0)
-                return _flight.AtStation ? "Нажмите E, чтобы продать груз" : "Доставьте руду на станцию";
+                return _flight.AtStation ? "Нажмите F, чтобы продать груз" : "Доставьте руду на станцию";
             if (_flight.Depleted) return "Жила исчерпана. Нажмите R, чтобы повторить рейс";
             if (_flight.AtStation && cargo.Credits > 0)
                 return "Рейс завершён. Можно лететь за новой партией";
-            return "Подлетите к астероиду и нажмите E у поверхности";
+            return "Подлетите к астероиду и нажмите F у поверхности";
         }
 
         private static void Fill(Rect area, Color color)
