@@ -11,8 +11,13 @@ namespace Undergrid.Expedition
         [SerializeField] private ElementDefinition _rock;
         [SerializeField] private ElementDefinition _ore;
         [SerializeField, Tooltip("Шейдер оболочки и раскрытия породы")] private Shader _shellShader;
-        [SerializeField, Range(3, 10), Tooltip("Радиус ближнего астероида в клетках")]
-        private int _radius = 5;
+        [SerializeField, Range(6, 32), Tooltip("Радиус ближнего астероида в клетках")]
+        private int _radius = 30;
+        [SerializeField, Range(0.1f, 0.4f), Tooltip("Масштаб гекса и шага сетки")] private float _hexScale = 0.2f;
+        [SerializeField, Range(0, 6), Tooltip("Дополнительные астероиды в секторе")] private int _extraAsteroids = 5;
+        [SerializeField] private ElementDefinition _silver;
+        [SerializeField] private ElementDefinition _amethyst;
+        internal float CellScale => _hexScale;
         [SerializeField, Min(0.1f), Tooltip("Масса клетки пустой породы")] private float _rockMass = 1;
         [SerializeField, Min(0.1f), Tooltip("Масса клетки медной руды")] private float _oreMass = 2;
         [SerializeField, Tooltip("Начальный дрейф в метрах в секунду")] private Vector2 _drift = new(0, 0.035f);
@@ -20,7 +25,7 @@ namespace Undergrid.Expedition
         [SerializeField, Min(0), Tooltip("Скорость расхождения обломков в м/с")] private float _separation = 0.9f;
         [SerializeField, Min(0), Tooltip("Сила местного притяжения")] private float _gravity = 0.38f;
 
-        public const float SectorRadius = 21f;
+        public const float SectorRadius = 26f;
         private const float RowHeight = 0.75f;
         private const float ColumnWidth = 0.8660254f;
         private readonly Dictionary<Hex, (int q, int r)> _positions = new();
@@ -31,23 +36,45 @@ namespace Undergrid.Expedition
 
         private void Awake()
         {
-            Asteroid ridge = CreateBody(transform.position, Quaternion.identity);
-            foreach (var coord in HexUtils.GenerateHexagon(_radius))
+            GenerateRock(transform.position, _radius, 0);
+            for (int i = 0; i < _extraAsteroids; i++)
             {
-                bool vein = coord.r == 0 || (coord.q == 0 && coord.r > 0) ||
-                            (coord.r == -2 && coord.q > 0);
-                AddCell(ridge, coord.q, coord.r, vein ? _ore : _rock);
+                float angle = (25 + i * (290f / Mathf.Max(1, _extraAsteroids))) * Mathf.Deg2Rad;
+                Vector3 center = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle)) * 14f;
+                GenerateRock(center, Mathf.Max(5, _radius * (5 + i % 4) / 12), i + 1);
+            }
+        }
+
+        private void GenerateRock(Vector3 position, int radius, int index)
+        {
+            Asteroid body = CreateBody(position, Quaternion.Euler(0, 0, index * 51));
+            foreach (var coord in HexUtils.GenerateHexagon(radius))
+            {
+                if (index > 0)
+                {
+                    float x = (coord.q + coord.r * 0.5f) / radius;
+                    float y = (float)coord.r / radius;
+                    if (x * x + y * y * (index % 2 == 0 ? 1.7f : 0.8f) > 1f) continue;
+                }
+
+                float vein = Mathf.PerlinNoise(coord.q * 0.16f + index * 14.3f, coord.r * 0.19f + 8.2f);
+                ElementDefinition material = vein > 0.78f ? _amethyst : vein > 0.67f ? _silver :
+                    vein > 0.54f ? _ore : _rock;
+                AddCell(body, coord.q, coord.r, material);
             }
 
-            // Выступ соединён с основной массой одним гексом. Любой разрез обрабатывается одинаково.
-            AddCell(ridge, -_radius - 1, 3, _rock);
-            AddCell(ridge, -_radius - 2, 3, _ore);
-            AddCell(ridge, -_radius - 3, 3, _ore);
-            AddCell(ridge, -_radius - 2, 4, _rock);
-            AddCell(ridge, -_radius - 3, 4, _ore);
-            ridge.Recalculate(this);
-            ridge.Body.linearVelocity = _drift;
-            ridge.Body.angularVelocity = _spin;
+            // Узкая перемычка сохраняет понятную возможность отрезать первый груз.
+            if (index == 0)
+            {
+                AddCell(body, -radius - 1, 0, _rock);
+                AddCell(body, -radius - 2, 0, _ore);
+                AddCell(body, -radius - 3, 0, _silver);
+                AddCell(body, -radius - 3, 1, _ore);
+            }
+
+            body.Recalculate(this);
+            body.Body.linearVelocity = Quaternion.Euler(0, 0, index * 60) * _drift;
+            body.Body.angularVelocity = _spin * (index % 2 == 0 ? 1 : -1);
         }
 
         private Asteroid CreateBody(Vector3 position, Quaternion rotation, AsteroidSurvey survey = null)
@@ -58,6 +85,7 @@ namespace Undergrid.Expedition
             root.transform.SetPositionAndRotation(position, rotation);
             var piece = root.AddComponent<Asteroid>();
             piece.Survey = new AsteroidSurvey(_shellShader, survey);
+            piece.IsFragment = survey != null;
             _bodies.Add(piece);
             return piece;
         }
@@ -66,8 +94,8 @@ namespace Undergrid.Expedition
         {
             Hex cell = Instantiate(_prefab, owner.transform);
             cell.gameObject.layer = gameObject.layer;
-            cell.transform.localScale *= 0.96f;
-            cell.transform.localPosition = new Vector3(ColumnWidth * (q + r * 0.5f), RowHeight * r);
+            cell.transform.localScale *= _hexScale;
+            cell.transform.localPosition = new Vector3(ColumnWidth * (q + r * 0.5f), RowHeight * r) * _hexScale;
             cell.SetHex(new HexData(material));
             cell.GetComponent<SpriteRenderer>().sharedMaterial = owner.Survey.Material;
             owner.Cells.Add((q, r), cell);
@@ -116,13 +144,18 @@ namespace Undergrid.Expedition
         {
             float best = float.PositiveInfinity;
             Vector2 target = origin;
-            foreach (var pair in _positions)
+            foreach (Asteroid body in _bodies)
             {
-                Vector2 position = pair.Key.transform.position;
-                float squared = (position - origin).sqrMagnitude;
-                if (squared >= best) continue;
-                best = squared;
-                target = position;
+                float lowerBound = Mathf.Max(0, Vector2.Distance(body.Body.worldCenterOfMass, origin) - body.Radius);
+                if (lowerBound * lowerBound >= best) continue;
+                foreach (Hex cell in body.Cells.Values)
+                {
+                    Vector2 position = cell.transform.position;
+                    float squared = (position - origin).sqrMagnitude;
+                    if (squared >= best) continue;
+                    best = squared;
+                    target = position;
+                }
             }
             return target;
         }
@@ -146,25 +179,30 @@ namespace Undergrid.Expedition
         /// <summary>Возвращает настройки породы для активной клетки.</summary>
         public ElementDefinition MaterialAt(Hex cell) => cell.Definition;
 
-        internal float MassOf(Hex cell) => MaterialAt(cell) == _ore ? _oreMass : _rockMass;
+        internal float MassOf(Hex cell) => MaterialAt(cell).Value > 0 ? _oreMass : _rockMass;
+
+        internal Color OreTint(ElementDefinition material) => material == _ore
+            ? new Color(1f, 0.56f, 0.19f)
+            : material.Value > 0 ? material.Color : new Color(0.31f, 0.38f, 0.51f);
 
         /// <summary>Подсвечивает цель по мере добычи и восстанавливает цвет при отмене.</summary>
         public void Paint(Hex cell, float progress)
         {
             if (!cell || !_positions.TryGetValue(cell, out var coord)) return;
-            Color tint = MaterialAt(cell) == _ore ? new Color(1f, 0.56f, 0.19f) : new Color(0.31f, 0.38f, 0.51f);
-            if (coord == (-_radius - 1, 3)) tint = new Color(0.39f, 0.92f, 0.88f);
+            Color tint = OreTint(MaterialAt(cell));
+            if (coord == (-_radius - 1, 0)) tint = new Color(0.39f, 0.92f, 0.88f);
             float shade = 0.82f + 0.18f * Mathf.PerlinNoise(cell.transform.localPosition.x * 2,
                 cell.transform.localPosition.y * 2);
             cell.SetColor(Color.Lerp(Color.Lerp(Color.black, tint, shade), Color.white, progress));
         }
 
         /// <summary>Передаёт породу в ранец ровно один раз и пересчитывает связность изменённого тела.</summary>
-        public bool TryExtract(Hex cell, Sortie sortie)
+        public bool TryExtract(Hex cell, Sortie sortie, bool collect = true)
         {
             if (!cell || !_positions.TryGetValue(cell, out var coord)) return false;
             ElementDefinition material = MaterialAt(cell);
-            if (!sortie.TryMine(material.Value, material.EnergyCost)) return false;
+            if (!sortie.CanMine(material.Value, material.EnergyCost) ||
+                !sortie.TryMine(collect ? material.Value : 0, material.EnergyCost)) return false;
 
             var source = cell.GetComponentInParent<Asteroid>();
             source.Survey.RevealExcavation(cell.transform.localPosition);

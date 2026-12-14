@@ -461,13 +461,17 @@ MonoBehaviour:
   _prefab: {fileID: 2532624140146265037, guid: a3e04725adfe1f94eb0422d7ee3d37b0, type: 3}
   _rock: {fileID: 11400000, guid: 0f57bca879a8dd744a0ec30ab86a6fc7, type: 2}
   _ore: {fileID: 11400000, guid: fb45d2eeee95acf428c322b2d79df37a, type: 2}
-  _radius: 5
+  _radius: 30
+  _hexScale: 0.2
+  _extraAsteroids: 5
+  _silver: {fileID: 11400000, guid: 83a321ac01334c42a9be1e9bbc9f1e4b, type: 2}
+  _amethyst: {fileID: 11400000, guid: cabb7c705ddd46f58cbf12ca5c5bdb47, type: 2}
   _rockMass: 1
   _oreMass: 2
   _drift: {x: 0, y: 0.035}
   _spin: 0.8
   _separation: 0.9
-  _gravity: 0.38
+  _gravity: 0.12
   _shellShader: {fileID: 4800000, guid: 6a5a171788704c0381a00591d5b9c182, type: 3}
 --- !u!4 &1548414837
 Transform:
@@ -631,7 +635,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: -6.5, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_LocalScale: {x: 1.48, y: 1.48, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 0}

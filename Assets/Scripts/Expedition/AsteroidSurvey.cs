@@ -7,8 +7,8 @@ namespace Undergrid.Expedition
     {
         private const int Resolution = 256;
         private const float Extent = 32f;
-        private const float DigRadius = 1.48f;
-        private const float DigFeather = 0.44f;
+        private const float DigRadius = 0.78f;
+        private const float DigFeather = 0.31f;
         private const float GrowTime = 0.36f;
         private const float FadeTime = 1.1f;
         private static readonly int Excavation = Shader.PropertyToID("_Excavation");

@@ -8,8 +8,13 @@ namespace Undergrid.Expedition
         private const float GripGap = 0.12f;
         private const float BootClearance = 0.034f;
         private const float WalkSpeed = 1.85f;
-        private const float AlignmentSpeed = 300f;
-        private readonly Collider2D[] _neighbors = new Collider2D[12];
+        private const float AlignmentSpeed = 68f;
+        private const float NormalDamping = 6f;
+        private Vector2 _surfaceUp;
+        private Rigidbody2D _lastGround;
+        private float _groundAngle;
+        internal Vector2 Thrust { get; private set; }
+        private readonly Collider2D[] _neighbors = new Collider2D[48];
         private readonly Rigidbody2D _body;
         private readonly OreField _field;
         private readonly float _radius;
@@ -33,36 +38,67 @@ namespace Undergrid.Expedition
         internal void Reset()
         {
             _ground = null;
-            _normal = Vector2.up;
+            _normal = _surfaceUp = Vector2.up;
+            _lastGround = null;
             _releaseTime = 0;
             _body.rotation = 0;
         }
 
-        internal void Move(Vector2 input, float turn, float speed)
+        internal void Move(Vector2 input, bool land, bool boost, bool aim, Vector2 cursor,
+            float speed, float turnSpeed, float surfaceTolerance)
         {
-            if (Walking && input.y > 0)
+            if (Walking && boost)
             {
-                _body.linearVelocity = _ground.GetPointVelocity(_body.position) + _normal * speed;
+                _body.linearVelocity = _ground.GetPointVelocity(_body.position) + _surfaceUp * speed;
                 _ground = null;
-                _releaseTime = Time.fixedTime + 0.24f;
+                _releaseTime = Time.fixedTime + 0.3f;
             }
 
-            if (Time.fixedTime >= _releaseTime && input.y <= 0) FindSupport();
+            Rigidbody2D previous = _ground;
+            if (!boost && Time.fixedTime >= _releaseTime && (land || Walking)) FindSupport();
             if (Walking)
             {
-                float angle = Vector2.SignedAngle(Vector2.up, _normal);
-                _body.rotation = Mathf.MoveTowardsAngle(_body.rotation, angle, AlignmentSpeed * Time.fixedDeltaTime);
+                if (_lastGround == _ground)
+                    _surfaceUp = Quaternion.Euler(0, 0, Mathf.DeltaAngle(_groundAngle, _ground.rotation)) * _surfaceUp;
+                else if (previous != _ground)
+                    _surfaceUp = _normal;
+
+                _groundAngle = _ground.rotation;
+                _lastGround = _ground;
+                Vector2 target = Vector2.Lerp(_normal,
+                    (_body.position - _ground.worldCenterOfMass).normalized, 0.78f).normalized;
+                _surfaceUp = Vector2.Lerp(_surfaceUp, target, 1 - Mathf.Exp(-NormalDamping * Time.fixedDeltaTime)).normalized;
+                float angle = Vector2.SignedAngle(Vector2.up, _surfaceUp);
+                float error = Mathf.DeltaAngle(_body.rotation, angle);
+                if (Mathf.Abs(error) > surfaceTolerance)
+                    _body.rotation += Mathf.Sign(error) * Mathf.Min(AlignmentSpeed * Time.fixedDeltaTime,
+                        Mathf.Abs(error) - surfaceTolerance);
                 Vector2 tangent = -Vector2.Perpendicular(_normal);
-                // Удерживаем зазор под ботинками. Постоянное давление в коллайдер разгоняло глыбу.
                 float correction = Mathf.Clamp((BootClearance - _gap) * 22f, -1.5f, 1f);
-                Vector2 relative = tangent * (WalkSpeed * input.x) + _normal * correction;
-                _body.linearVelocity = _ground.GetPointVelocity(_body.position) + relative;
+                _body.linearVelocity = _ground.GetPointVelocity(_body.position) +
+                    tangent * (WalkSpeed * input.x) + _normal * correction;
+                Thrust = Vector2.zero;
                 return;
             }
 
-            _body.rotation += turn * Time.fixedDeltaTime;
-            Vector2 desired = Quaternion.Euler(0, 0, _body.rotation) * input;
-            Steer(_body, desired * speed, _field.GravityAt(_body.position));
+            if (aim) TurnTo(_body, cursor, turnSpeed, Vector2.up);
+            Vector2 desired = input;
+            if (boost && desired.sqrMagnitude < 0.01f)
+                desired = _body.linearVelocity.sqrMagnitude > 0.09f
+                    ? _body.linearVelocity.normalized : (Vector2)_body.transform.up;
+            Thrust = Steer(_body, desired * speed * (boost ? 1.65f : 1f),
+                _field.GravityAt(_body.position), boost ? 18f : 8f);
+        }
+
+        internal static float TurnTo(Rigidbody2D body, Vector2 cursor, float speed, Vector2 forward)
+        {
+            Vector2 direction = cursor - body.position;
+            if (direction.sqrMagnitude < 0.01f) return 0;
+            float target = Vector2.SignedAngle(forward, direction);
+            float next = Mathf.MoveTowardsAngle(body.rotation, target, speed * Time.fixedDeltaTime);
+            float delta = Mathf.DeltaAngle(body.rotation, next);
+            body.rotation = next;
+            return delta;
         }
 
         private void FindSupport()
@@ -111,15 +147,16 @@ namespace Undergrid.Expedition
             }
         }
 
-        internal static void Steer(Rigidbody2D body, Vector2 desired, Vector2 gravity)
+        internal static Vector2 Steer(Rigidbody2D body, Vector2 desired, Vector2 gravity, float limit)
         {
             if (body.position.magnitude > OreField.SectorRadius &&
                 Vector2.Dot(body.position, desired) > 0)
                 desired = Vector2.zero;
 
             // Тяга ограничена, чтобы удары и масса буксируемого тела влияли на разгон.
-            Vector2 acceleration = Vector2.ClampMagnitude((desired - body.linearVelocity) * 7f, 19f);
+            Vector2 acceleration = Vector2.ClampMagnitude((desired - body.linearVelocity) * 3f, limit);
             body.AddForce((acceleration + gravity) * body.mass);
+            return acceleration;
         }
     }
 }

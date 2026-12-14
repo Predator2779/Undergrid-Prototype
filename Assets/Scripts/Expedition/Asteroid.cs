@@ -11,6 +11,7 @@ namespace Undergrid.Expedition
         private const float CellInertia = 0.1f;
         internal readonly Dictionary<(int q, int r), Hex> Cells = new();
         internal AsteroidSurvey Survey { get; set; }
+        internal bool IsFragment { get; set; }
         public Rigidbody2D Body { get; private set; }
         public int Value { get; private set; }
         public int OreCount { get; private set; }
@@ -53,7 +54,7 @@ namespace Undergrid.Expedition
             {
                 Vector2 offset = (Vector2)cell.transform.localPosition - center;
                 inertia += field.MassOf(cell) * (offset.sqrMagnitude + CellInertia);
-                Radius = Mathf.Max(Radius, offset.magnitude + 0.5f);
+                Radius = Mathf.Max(Radius, offset.magnitude + 0.5f * field.CellScale);
             }
 
             Body.mass = mass;

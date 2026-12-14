@@ -57,22 +57,16 @@ namespace Undergrid.Expedition
                 Label(24, 85, $"{target}    {offset.magnitude:0.0} м  /{horizontal}{vertical}", Aqua, _heading);
             }
 
-            float x = width / 2;
-            if (_flight.Progress > 0)
-            {
-                Fill(new Rect(x - 70, height / 2 + 44, 140, 6), Panel);
-                Fill(new Rect(x - 70, height / 2 + 44, 140 * _flight.Progress, 6), Amber);
-            }
             Fill(new Rect(0, height - 79, width, 79), Panel);
             GUI.color = Amber;
             GUI.Label(new Rect(0, height - 74, width, 32), _flight.Notice ?? Hint(cargo), _center);
             GUI.color = Color.white;
-            string controls = cargo.OnBoard ? "F   Выйти / продать       T   Зацепить" : "Q/E   Вращение       ЛКМ   Копать       F   На борт";
+            string controls = cargo.OnBoard ? "F   Выйти / продать       T   Зацепить" : "Ctrl   Сесть     Пробел   Ранец     ЛКМ   Копать     F   На борт";
             if (_flight.Tow) controls = "F   Продать       T   Отцепить";
-            string move = _flight.Walking ? "A/D   Идти       W   Взлететь" : "WASD   Движение";
-            if (_flight.Walking) controls = "ЛКМ   Копать       F   На борт";
+            string move = _flight.Walking ? "A/D   Идти" : "WASD   Движение";
+            if (_flight.Walking) controls = "Пробел   Взлёт     ЛКМ   Копать     F   На борт";
             GUI.Label(new Rect(0, height - 41, width, 30),
-                $"{move}       {controls}       C   Сканер       R   Заново", _center);
+                $"{move}       {controls}     ПКМ   Поворот     C   Сканер", _center);
             GUI.matrix = original;
             GUI.color = previous;
         }
