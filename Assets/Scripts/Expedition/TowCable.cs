@@ -62,7 +62,7 @@ namespace Undergrid.Expedition
             _joint.distance = Mathf.Max(WorkingLength, hit.distance);
             _joint.enabled = true;
             _line.enabled = true;
-            return $"Захват  {target.Body.mass:0.#} т     Руда на {target.Value} кр.";
+            return $"Захват  {target.Body.mass:0.#} т";
         }
 
         internal void Winch()

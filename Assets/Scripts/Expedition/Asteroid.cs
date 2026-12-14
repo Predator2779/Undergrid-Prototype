@@ -10,6 +10,7 @@ namespace Undergrid.Expedition
     {
         private const float CellInertia = 0.1f;
         internal readonly Dictionary<(int q, int r), Hex> Cells = new();
+        internal AsteroidSurvey Survey { get; set; }
         public Rigidbody2D Body { get; private set; }
         public int Value { get; private set; }
         public int OreCount { get; private set; }
@@ -23,6 +24,10 @@ namespace Undergrid.Expedition
             Body.angularDamping = 0.025f;
             Body.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
         }
+
+        private void LateUpdate() => Survey.Draw(transform.worldToLocalMatrix);
+
+        private void OnDestroy() => Survey?.Release();
 
         // Центр и момент считаем по составу породы. Weight у описания гекса задаёт частоту генерации.
         internal void Recalculate(OreField field)

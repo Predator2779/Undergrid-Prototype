@@ -27,6 +27,9 @@ namespace Undergrid.Expedition
         [SerializeField, Min(1), Tooltip("Максимальная масса груза на тросе, т")] private float _towCapacity = 12f;
         [SerializeField, Min(1), Tooltip("Дальность захвата тросом, м")] private float _towRange = 5f;
         [SerializeField, Tooltip("Материал линии троса")] private Material _cableMaterial;
+        [SerializeField, Min(1), Tooltip("Дальность наведения сканера, м")] private float _scanReach = 7f;
+        [SerializeField, Min(1), Tooltip("Радиус раскрытия сканера, м")] private float _scanRadius = 3.2f;
+        [SerializeField, Min(2), Tooltip("Время раскрытия сканером, с")] private float _scanDuration = 5f;
         private TowCable _cable;
         private ProspectorMotor _motor;
         private float _turn;
@@ -50,7 +53,7 @@ namespace Undergrid.Expedition
             get
             {
                 if (!Cargo.OnBoard) return _ship.position;
-                return Returning ? _station.position : _field.NearestOre(_ship.position);
+                return Returning ? _station.position : _field.NearestRock(_ship.position);
             }
         }
         public Rigidbody2D Pilot => Cargo.OnBoard ? _ship : _miner;
@@ -79,6 +82,9 @@ namespace Undergrid.Expedition
                 Axis(KeyCode.D, KeyCode.A), Axis(KeyCode.W, KeyCode.S));
             Vector2 aim = _camera.ScreenToWorldPoint(Input.mousePosition);
             if (Input.GetKeyDown(KeyCode.T)) ToggleTow(aim);
+            if (Input.GetKeyDown(KeyCode.C))
+                Notify(_field.TryScan(Pilot.position, aim, _scanReach, _scanRadius, _scanDuration)
+                    ? $"Сканирование · {_scanDuration:0.#} с" : "Наведите сканер на астероид поблизости");
             Step(direction, aim, Input.GetKeyDown(KeyCode.F), Input.GetMouseButton(0), Time.deltaTime,
                 Axis(KeyCode.Q, KeyCode.E));
         }

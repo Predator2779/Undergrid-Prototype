@@ -10,6 +10,7 @@ namespace Undergrid.Expedition
         [SerializeField] private Hex _prefab;
         [SerializeField] private ElementDefinition _rock;
         [SerializeField] private ElementDefinition _ore;
+        [SerializeField, Tooltip("Шейдер оболочки и раскрытия породы")] private Shader _shellShader;
         [SerializeField, Range(3, 10), Tooltip("Радиус ближнего астероида в клетках")]
         private int _radius = 5;
         [SerializeField, Min(0.1f), Tooltip("Масса клетки пустой породы")] private float _rockMass = 1;
@@ -49,13 +50,14 @@ namespace Undergrid.Expedition
             ridge.Body.angularVelocity = _spin;
         }
 
-        private Asteroid CreateBody(Vector3 position, Quaternion rotation)
+        private Asteroid CreateBody(Vector3 position, Quaternion rotation, AsteroidSurvey survey = null)
         {
             var root = new GameObject("Asteroid");
             root.layer = gameObject.layer;
             root.transform.SetParent(transform, false);
             root.transform.SetPositionAndRotation(position, rotation);
             var piece = root.AddComponent<Asteroid>();
+            piece.Survey = new AsteroidSurvey(_shellShader, survey);
             _bodies.Add(piece);
             return piece;
         }
@@ -67,6 +69,7 @@ namespace Undergrid.Expedition
             cell.transform.localScale *= 0.96f;
             cell.transform.localPosition = new Vector3(ColumnWidth * (q + r * 0.5f), RowHeight * r);
             cell.SetHex(new HexData(material));
+            cell.GetComponent<SpriteRenderer>().sharedMaterial = owner.Survey.Material;
             owner.Cells.Add((q, r), cell);
             _positions.Add(cell, (q, r));
             if (material.Value > 0) RemainingOre++;
@@ -108,14 +111,13 @@ namespace Undergrid.Expedition
             return Vector2.ClampMagnitude(result, 2.5f);
         }
 
-        /// <summary>Находит ближайшую оставшуюся руду с учётом перемещения фрагментов.</summary>
-        public Vector2 NearestOre(Vector2 origin)
+        /// <summary>Находит ближайшую клетку для навигации по сектору без раскрытия её состава.</summary>
+        public Vector2 NearestRock(Vector2 origin)
         {
             float best = float.PositiveInfinity;
             Vector2 target = origin;
             foreach (var pair in _positions)
             {
-                if (MaterialAt(pair.Key).Value <= 0) continue;
                 Vector2 position = pair.Key.transform.position;
                 float squared = (position - origin).sqrMagnitude;
                 if (squared >= best) continue;
@@ -131,6 +133,14 @@ namespace Undergrid.Expedition
             var hit = Physics2D.Raycast(origin, aim - origin, reach, RockMask);
             if (!hit.collider || !hit.collider.TryGetComponent(out Hex cell)) return null;
             return _positions.ContainsKey(cell) ? cell : null;
+        }
+
+        internal bool TryScan(Vector2 origin, Vector2 aim, float reach, float radius, float duration)
+        {
+            var hit = Physics2D.Raycast(origin, aim - origin, reach, RockMask);
+            if (!hit.rigidbody || !hit.rigidbody.TryGetComponent(out Asteroid body)) return false;
+            body.Survey.Pulse(body.transform.InverseTransformPoint(hit.point), radius, duration);
+            return true;
         }
 
         /// <summary>Возвращает настройки породы для активной клетки.</summary>
@@ -157,6 +167,7 @@ namespace Undergrid.Expedition
             if (!sortie.TryMine(material.Value, material.EnergyCost)) return false;
 
             var source = cell.GetComponentInParent<Asteroid>();
+            source.Survey.RevealExcavation(cell.transform.localPosition);
             if (material.Value > 0) RemainingOre--;
             _positions.Remove(cell);
             source.Cells.Remove(coord);
@@ -183,13 +194,14 @@ namespace Undergrid.Expedition
             var fragments = new List<Asteroid> { source };
             for (int i = 1; i < groups.Count; i++)
             {
-                Asteroid piece = CreateBody(source.transform.position, source.transform.rotation);
+                Asteroid piece = CreateBody(source.transform.position, source.transform.rotation, source.Survey);
                 foreach (var key in groups[i])
                 {
                     Hex cell = source.Cells[key];
                     source.Cells.Remove(key);
                     piece.Cells.Add(key, cell);
                     cell.transform.SetParent(piece.transform, false);
+                    cell.GetComponent<SpriteRenderer>().sharedMaterial = piece.Survey.Material;
                 }
                 fragments.Add(piece);
             }

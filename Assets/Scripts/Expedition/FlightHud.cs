@@ -40,7 +40,6 @@ namespace Undergrid.Expedition
             if (_flight.Tow)
             {
                 Label(608, 9, $"Трос    {_flight.Tow.Body.mass:0.#} т", Aqua, _heading);
-                Label(608, 36, $"Глыба    {_flight.Tow.Value} кр.", Amber, _text);
             }
             float energy = cargo.OnBoard ? _flight.Fuel : cargo.Charge;
             string supply = cargo.OnBoard ? "Топливо" : "Заряд";
@@ -50,7 +49,7 @@ namespace Undergrid.Expedition
 
             Vector2 offset = _flight.LocalDestination;
             string target = !cargo.OnBoard ? "Корабль" :
-                _flight.Returning ? "Станция" : "Медная жила";
+                _flight.Returning ? "Станция" : "Астероид";
             if (cargo.OnBoard ? !_flight.Returning || !_flight.AtStation : !_flight.NearShip)
             {
                 string horizontal = Mathf.Abs(offset.x) < 1 ? "" : offset.x > 0 ? " вправо" : " влево";
@@ -73,7 +72,7 @@ namespace Undergrid.Expedition
             string move = _flight.Walking ? "A/D   Идти       W   Взлететь" : "WASD   Движение";
             if (_flight.Walking) controls = "ЛКМ   Копать       F   На борт";
             GUI.Label(new Rect(0, height - 41, width, 30),
-                $"{move}       {controls}       R   Заново", _center);
+                $"{move}       {controls}       C   Сканер       R   Заново", _center);
             GUI.matrix = original;
             GUI.color = previous;
         }
@@ -86,7 +85,7 @@ namespace Undergrid.Expedition
                     return "F   Перенести руду в трюм и вернуться на борт";
                 if (cargo.PackCount == cargo.PackSize || cargo.HoldCount + cargo.PackCount >= cargo.HoldSize)
                     return "Вернитесь к кораблю и нажмите F для разгрузки";
-                return "Удерживайте ЛКМ на меди или срежьте бирюзовую перемычку";
+                return "C   Просканировать породу        ЛКМ   Раскопать";
             }
             if (_flight.Tow)
             {

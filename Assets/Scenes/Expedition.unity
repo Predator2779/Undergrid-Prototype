@@ -468,6 +468,7 @@ MonoBehaviour:
   _spin: 0.8
   _separation: 0.9
   _gravity: 0.38
+  _shellShader: {fileID: 4800000, guid: 6a5a171788704c0381a00591d5b9c182, type: 3}
 --- !u!4 &1548414837
 Transform:
   m_ObjectHideFlags: 0
