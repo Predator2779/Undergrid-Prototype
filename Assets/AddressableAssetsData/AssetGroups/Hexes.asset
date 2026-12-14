@@ -1,0 +1,112 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bbb281ee3bf0b054c82ac2347e9e782c, type: 3}
+  m_Name: Hexes
+  m_EditorClassIdentifier: 
+  m_GroupName: Hexes
+  m_GUID: 3bb8faf5e5582dd4d97eb41100f3e4dc
+  m_SerializeEntries:
+  - m_GUID: 0f57bca879a8dd744a0ec30ab86a6fc7
+    m_Address: Assets/Configs/Hexes/dirt.asset
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - Hexes
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 0fabb689618fa4949883b00ab3de9469
+    m_Address: Assets/Configs/Hexes/platinum.asset
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - Hexes
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 222bf8f7eb0876c4b85991bb710214da
+    m_Address: Assets/Configs/Hexes/lava.asset
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - Hexes
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 5f97d25b594b74044bb7160e963459f3
+    m_Address: Assets/Configs/Hexes/gold.asset
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - Hexes
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 6798050ad64b0c64b8a51a5eeef58e11
+    m_Address: Assets/Configs/Hexes/void.asset
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - Hexes
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 69666d70160649f48a48889caf7d73a2
+    m_Address: Assets/Configs/Hexes/iron.asset
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - Hexes
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 69e46610adc1ed746b5f557b4c2818f5
+    m_Address: Assets/Configs/Hexes/coal.asset
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - Hexes
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 6f1b54e0d4980ec4bb934d359bd9b77a
+    m_Address: Assets/Configs/Hexes/energy.asset
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - Hexes
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 89e017af699da954793bc52fc025d825
+    m_Address: Assets/Configs/Hexes/clay.asset
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - Hexes
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 9061bec2d2f66bc488177d3ae00a857f
+    m_Address: Assets/Configs/Hexes/grass.asset
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: ce8f0832dee98f84583b0ff4836bb279
+    m_Address: Assets/Configs/Hexes/stone.asset
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - Hexes
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: e0f29d483cb82424caf173e40df04e8c
+    m_Address: Assets/Configs/Hexes/crystal.asset
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - Hexes
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: f52c9e86a3477a949adf1e160d8354eb
+    m_Address: Assets/Configs/Hexes/silver.asset
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - Hexes
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: f8cec5d3111d5ac4bbf8770c5f169b1a
+    m_Address: Assets/Configs/Hexes/gravel.asset
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - Hexes
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: fb45d2eeee95acf428c322b2d79df37a
+    m_Address: Assets/Configs/Hexes/copper.asset
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - Hexes
+    FlaggedDuringContentUpdateRestriction: 0
+  m_ReadOnly: 0
+  m_Settings: {fileID: 11400000, guid: 4347e9d1ed5a489439305370def83ad3, type: 2}
+  m_SchemaSet:
+    m_Schemas:
+    - {fileID: 11400000, guid: eaa1118e18394f443b11411ba7b38b9e, type: 2}
+    - {fileID: 11400000, guid: 41d7fb4dd733bff418474c59bf117305, type: 2}
