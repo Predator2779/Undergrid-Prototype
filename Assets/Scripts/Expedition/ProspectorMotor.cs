@@ -6,6 +6,7 @@ namespace Undergrid.Expedition
     internal sealed class ProspectorMotor
     {
         private const float GripGap = 0.12f;
+        private const float BootClearance = 0.034f;
         private const float WalkSpeed = 1.85f;
         private const float AlignmentSpeed = 300f;
         private readonly Collider2D[] _neighbors = new Collider2D[12];
@@ -15,6 +16,7 @@ namespace Undergrid.Expedition
         private readonly ContactFilter2D _filter;
         private float _releaseTime;
         private Vector2 _normal;
+        private float _gap;
         private Rigidbody2D _ground;
 
         internal bool Walking => _ground && _ground.gameObject.activeInHierarchy;
@@ -51,7 +53,9 @@ namespace Undergrid.Expedition
                 float angle = Vector2.SignedAngle(Vector2.up, _normal);
                 _body.rotation = Mathf.MoveTowardsAngle(_body.rotation, angle, AlignmentSpeed * Time.fixedDeltaTime);
                 Vector2 tangent = -Vector2.Perpendicular(_normal);
-                Vector2 relative = tangent * (WalkSpeed * input.x) - _normal * 0.8f;
+                // Удерживаем зазор под ботинками. Постоянное давление в коллайдер разгоняло глыбу.
+                float correction = Mathf.Clamp((BootClearance - _gap) * 22f, -1.5f, 1f);
+                Vector2 relative = tangent * (WalkSpeed * input.x) + _normal * correction;
                 _body.linearVelocity = _ground.GetPointVelocity(_body.position) + relative;
                 return;
             }
@@ -82,8 +86,10 @@ namespace Undergrid.Expedition
                 support = surface.attachedRigidbody;
                 nearest = normal;
             }
+            bool landing = support && _ground != support;
             _ground = support;
             if (!support) return;
+            _gap = GripGap - best;
 
             // Смешиваем нормали соседних граней на швах, чтобы камера не дёргалась на каждом гексе.
             Vector2 sum = Vector2.zero;
@@ -96,6 +102,13 @@ namespace Undergrid.Expedition
                 sum += delta.normalized * Mathf.Max(0.001f, _radius + GripGap - delta.magnitude);
             }
             _normal = sum.normalized;
+            if (landing)
+            {
+                Vector2 approach = _body.linearVelocity - support.GetPointVelocity(_body.position);
+                float closingSpeed = Mathf.Min(0, Vector2.Dot(approach, _normal));
+                float reducedMass = _body.mass * support.mass / (_body.mass + support.mass);
+                support.AddForceAtPosition(_normal * (closingSpeed * reducedMass), _body.position, ForceMode2D.Impulse);
+            }
         }
 
         internal static void Steer(Rigidbody2D body, Vector2 desired, Vector2 gravity)
