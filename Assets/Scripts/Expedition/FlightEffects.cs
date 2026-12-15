@@ -22,6 +22,9 @@ namespace Undergrid.Expedition
         private readonly Material _material;
         private readonly LineRenderer[] _dashes = new LineRenderer[24];
         private Asteroid _aimAsteroid;
+        private Tween _kickTween;
+        private float _toolFlashUntil;
+        internal Vector2 MiningKick { get; private set; }
         private readonly ParticleSystem _vapor;
         private readonly FlightSounds _audio;
         private readonly PhysicsMaterial2D _bounce;
@@ -70,7 +73,9 @@ namespace Undergrid.Expedition
                 LineRenderer dash = _dashes[i];
                 dash.enabled = visible && start < distance;
                 if (!dash.enabled) continue;
-                dash.startColor = dash.endColor = tint;
+                float flash = ToolFlash();
+                dash.widthMultiplier = Mathf.Lerp(0.018f, 0.031f, flash);
+                dash.startColor = dash.endColor = Color.Lerp(tint, Color.white, flash * 0.7f);
                 dash.SetPosition(0, origin + start * direction);
                 dash.SetPosition(1, origin + Mathf.Min(start + DashLength, distance) * direction);
             }
@@ -78,7 +83,7 @@ namespace Undergrid.Expedition
             Asteroid asteroid = visible && target != null && target.Active && progress > 0 ? target.Owner : null;
             if (_aimAsteroid && _aimAsteroid != asteroid) _aimAsteroid.Survey.ShowTool(Vector2.zero, 0);
             _aimAsteroid = asteroid;
-            if (asteroid) asteroid.Survey.ShowTool(target.Center, progress);
+            if (asteroid) asteroid.Survey.ShowTool(target.Center, progress, ToolFlash());
         }
 
         internal void Drop(Color color, Vector3 scale, Vector2 center, Vector2 drift,
@@ -159,16 +164,21 @@ namespace Undergrid.Expedition
 
         internal void Play(FlightSounds.Cue cue) => _audio.Play(cue);
 
-        internal void ToolHit(Vector2 center, Vector2 miner)
+        internal void ToolHit(Vector2 center, Vector2 miner, Color tint, bool ore)
         {
-            Play(FlightSounds.Cue.Tool);
-            for (int i = 0; i < 4; i++)
-                Emit(center, (miner - center).normalized * 0.9f + Random.insideUnitCircle * 1.1f,
-                    SaleColor, 0.14f, 0.033f);
+            _toolFlashUntil = Time.time + 0.105f;
+            Play(ore ? FlightSounds.Cue.ToolOre : FlightSounds.Cue.Tool);
+            Vector2 outward = (miner - center).normalized;
+            for (int i = 0; i < 6; i++)
+                Emit(center, outward * Random.Range(0.8f, 3.2f) + Random.insideUnitCircle * 1.0f,
+                    Color.Lerp(tint, SaleColor, 0.7f), Random.Range(0.08f, 0.18f), Random.Range(0.035f, 0.063f));
         }
+
+        private float ToolFlash() => Mathf.Clamp01((_toolFlashUntil - Time.time) / 0.105f);
 
         internal void Release()
         {
+            _kickTween?.Kill();
             Object.Destroy(_bounce);
             _audio.Release();
             Object.Destroy(_nugget);
@@ -187,7 +197,9 @@ namespace Undergrid.Expedition
 
                 _ore.RemoveAt(i);
                 drop.Body.simulated = false;
-                Play(FlightSounds.Cue.Pickup);
+                Vector2 catchPoint = drop.Body.position;
+                for (int particle = 0; particle < 4; particle++)
+                    Emit(catchPoint, Random.insideUnitCircle * 1.25f, CargoTint(drop.Kind), 0.22f, 0.038f);
                 picked ??= new StringBuilder();
                 if (picked.Length > 0) picked.Append("   ");
                 picked.Append("+1 ").Append(drop.Kind.Name);
@@ -203,6 +215,7 @@ namespace Undergrid.Expedition
                     .OnComplete(() => Object.Destroy(view.gameObject))
                     .SetLink(view.gameObject);
             }
+            if (picked != null) Play(FlightSounds.Cue.Pickup);
             return picked?.ToString();
         }
 
@@ -224,12 +237,26 @@ namespace Undergrid.Expedition
             }).SetEase(Ease.OutCubic).OnComplete(() => Object.Destroy(line.gameObject)).SetLink(line.gameObject);
         }
 
-        internal void Burst(Vector2 center, Color color, float radius)
+        internal void RockBreak(Vector2 center, Vector2 miner, Color tint, float diameter, bool ore, bool split)
         {
-            Play(FlightSounds.Cue.Break);
-            Pulse(center, color, radius);
-            for (int i = 0; i < 10; i++)
-                Emit(center, Random.insideUnitCircle * (radius * 6), color, 0.24f, 0.045f);
+            Play(split ? FlightSounds.Cue.Fracture : ore ? FlightSounds.Cue.BreakOre : FlightSounds.Cue.Break);
+            Vector2 outward = (miner - center).normalized;
+            float radius = Mathf.Clamp(diameter * 1.9f, 0.2f, 0.64f);
+            if (ore || split) Pulse(center, Color.Lerp(tint, SaleColor, 0.28f), split ? 0.95f : radius);
+            int count = split ? 24 : ore ? 15 : 10;
+            for (int i = 0; i < count; i++)
+            {
+                bool chip = i % 3 == 0;
+                Vector2 speed = Random.insideUnitCircle * (chip ? 2.4f : 1.4f) + outward * (chip ? 1.7f : 0.58f);
+                Emit(center, speed, chip ? Color.Lerp(tint, SaleColor, 0.56f) : tint,
+                    chip ? 0.31f : 0.23f, chip ? 0.072f : 0.046f);
+            }
+
+            float distance = split ? 0.11f : Mathf.Clamp(diameter * 0.20f, 0.026f, 0.072f);
+            _kickTween?.Kill();
+            MiningKick = outward * distance;
+            _kickTween = DOVirtual.Float(1, 0, 0.17f, value => MiningKick = outward * (distance * value))
+                .SetEase(Ease.OutCubic).SetLink(_root.gameObject);
         }
 
         internal void Exhaust(Rigidbody2D body, Vector2 acceleration, float turn, bool ship, bool boost)

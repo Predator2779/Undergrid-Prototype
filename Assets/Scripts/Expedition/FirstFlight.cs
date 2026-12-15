@@ -62,6 +62,9 @@ namespace Undergrid.Expedition
         internal float Oxygen => _oxygen;
         internal bool HasAir => Cargo.OnBoard || InsideStation || _port.IsBreathable(_miner.position);
         private Vector2 _cameraVelocity;
+        private Vector2 _lastMiningKick;
+        [SerializeField, Range(0, 1.5f), Tooltip("Сила короткого смещения камеры при разрушении породы")]
+        private float _miningKick = 0.8f;
         private float _zoomVelocity;
         private float _zoom;
         private float _cameraAngle;
@@ -99,6 +102,7 @@ namespace Undergrid.Expedition
         internal Vector2 RockOffset => _camera.transform.InverseTransformDirection(_field.NearestRock(Pilot.position) - Pilot.position);
         private Vector2 _direction;
         private float _digTime;
+        private float _nextToolHit;
         private float _noticeUntil;
         private string _notice;
 
@@ -429,8 +433,10 @@ namespace Undergrid.Expedition
             _camera.transform.rotation = Quaternion.Euler(0, 0, _cameraAngle);
             _camera.orthographicSize = Mathf.SmoothDamp(_camera.orthographicSize, _zoom,
                 ref _zoomVelocity, _cameraDamping);
-            Vector2 center = Vector2.SmoothDamp(_camera.transform.position, Pilot.transform.position,
-                ref _cameraVelocity, _cameraDamping);
+            Vector2 previous = (Vector2)_camera.transform.position - _lastMiningKick;
+            Vector2 center = Vector2.SmoothDamp(previous, Pilot.transform.position, ref _cameraVelocity, _cameraDamping);
+            _lastMiningKick = _effects.MiningKick * _miningKick;
+            center += _lastMiningKick;
             _camera.transform.position = new Vector3(center.x, center.y, -10);
             _sky.Follow(_camera);
             Cursor.visible = Cargo.OnBoard || InsideStation || _port.IsOpen;
@@ -677,14 +683,16 @@ namespace Undergrid.Expedition
                 return;
             }
 
-            int oldHit = _target == null ? -1 : Mathf.FloorToInt(_digTime / 0.20f);
             _target = cell;
             _digTime += seconds * (Contract.HasGear(RecoveryContract.Gear.Drill) ? 1.4f : 1f);
             Progress = Mathf.Clamp01(_digTime / Mathf.Max(0.01f, cell.MiningSeconds));
             if (Progress < 1)
             {
-                if (Mathf.FloorToInt(_digTime / 0.20f) != oldHit)
-                    _effects.ToolHit(cell.Owner.WorldCenter(cell), _miner.position);
+                if (_digTime >= _nextToolHit)
+                {
+                    _nextToolHit = _digTime + 0.21f;
+                    _effects.ToolHit(FindToolContact(cell), _miner.position, _field.OreTint(material), material.Value > 0);
+                }
                 return;
             }
             int bodyCount = _field.Bodies.Count;
@@ -702,11 +710,18 @@ namespace Undergrid.Expedition
                     _effects.Drop(tint, scale, point, velocity, _miner.position, CargoType(material));
                 }
                 bool split = _field.Bodies.Count > bodyCount;
-                float size = split ? 0.95f : 0.36f;
-                _effects.Burst(center, tint, size);
+                _effects.RockBreak(center, _miner.position, tint, cell.Diameter, material.Value > 0, split);
                 if (split) Notify("Раскол! Вернитесь на борт и зацепите обломок клавишей T");
             }
             CancelDig();
+        }
+
+        private Vector2 FindToolContact(RockCell cell)
+        {
+            Vector2 center = cell.Owner.WorldCenter(cell);
+            Vector2 toward = center - _miner.position;
+            var hit = Physics2D.Raycast(_miner.position, toward, toward.magnitude, _field.RockMask);
+            return hit.rigidbody == cell.Owner.Body ? hit.point : center;
         }
 
         private Vector2 DropExit(Vector2 cellCenter)
@@ -725,6 +740,7 @@ namespace Undergrid.Expedition
         {
             _target = null;
             _digTime = 0;
+            _nextToolHit = 0;
             Progress = 0;
         }
 

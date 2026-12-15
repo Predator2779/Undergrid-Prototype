@@ -83,6 +83,7 @@ Shader "Undergrid/Asteroid Shell"
                 {
                     half fill = 1 - smoothstep(_Tool.z * 0.88, _Tool.z * 0.88 + 0.035, bevelDist);
                     rock = lerp(rock, half3(1, 0.75, 0.33), fill * 0.76);
+                    rock += half3(0.27, 0.15, 0.051) * _Tool.w * (1 - smoothstep(0.8, 1.0, bevelDist));
                 }
                 return half4(rock + half3(0.04, 0.23, 0.25) * ring, 1);
             }

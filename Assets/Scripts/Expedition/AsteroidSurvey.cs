@@ -85,8 +85,8 @@ namespace Undergrid.Expedition
             return _scanEnd - Time.time > 0.45f && (local - _scanCenter).sqrMagnitude <= distance * distance;
         }
 
-        internal void ShowTool(Vector2 center, float progress) =>
-            Material.SetVector(Tool, new Vector4(center.x, center.y, progress, 0));
+        internal void ShowTool(Vector2 center, float progress, float flash = 0) =>
+            Material.SetVector(Tool, new Vector4(center.x, center.y, progress, flash));
 
         internal void Draw()
         {
