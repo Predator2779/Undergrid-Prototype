@@ -56,9 +56,12 @@ namespace Undergrid.Expedition
         public bool TryLeave(bool docked = false)
         {
             if (!OnBoard || !docked && HoldCount >= HoldSize) return false;
-            OnBoard = false;
+            LeaveShip();
             return true;
         }
+
+        /// <summary>Отмечает выход через люк. Свободное место проверяется при добыче.</summary>
+        public void LeaveShip() => OnBoard = false;
 
         /// <summary>Проверяет наличие заряда и свободной ёмкости для добычи.</summary>
         public bool CanMine(int value, int energy)
@@ -88,10 +91,30 @@ namespace Undergrid.Expedition
         /// <summary>Возвращает старателя и переносит в трюм столько руды, сколько вмещает трюм.</summary>
         public void Board()
         {
-            foreach (var stack in new List<KeyValuePair<CargoKind, int>>(_pack))
-                Move(Place.Pack, Place.Hold, stack.Key, Math.Min(stack.Value, HoldSize - HoldCount));
+            EnterShip();
+            UnloadPack();
+        }
+
+        /// <summary>Возвращает старателя внутрь и заряжает ранец, сохраняя его содержимое.</summary>
+        public void EnterShip()
+        {
             OnBoard = true;
             Charge = 100;
+        }
+
+        /// <summary>Перегружает из ранца столько единиц, сколько вмещает трюм.</summary>
+        /// <returns>Количество перемещённых единиц.</returns>
+        public int UnloadPack()
+        {
+            if (!OnBoard) return 0;
+            int moved = 0;
+            foreach (var stack in new List<KeyValuePair<CargoKind, int>>(_pack))
+            {
+                int count = Math.Min(stack.Value, HoldSize - HoldCount);
+                if (count == 0) break;
+                if (Move(Place.Pack, Place.Hold, stack.Key, count)) moved += count;
+            }
+            return moved;
         }
 
         /// <summary>Даёт остатки выбранного отсека для меню терминала.</summary>

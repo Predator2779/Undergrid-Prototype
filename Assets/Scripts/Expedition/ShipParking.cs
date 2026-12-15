@@ -11,7 +11,8 @@ namespace Undergrid.Expedition
         private const float MaxTouchImpulse = 0.2f;
         private readonly Rigidbody2D _ship;
         private readonly Rigidbody2D _station;
-        private readonly CircleCollider2D _hull;
+        private readonly CapsuleCollider2D _hull;
+        private readonly Vector2 _hullSize;
         private readonly int _surfaceMask;
         private readonly float _hullRadius;
         private readonly float _extraReach;
@@ -36,8 +37,10 @@ namespace Undergrid.Expedition
             _ship = ship;
             _station = station;
             _surfaceMask = surfaceMask;
-            _hull = ship.GetComponent<CircleCollider2D>();
-            _hullRadius = _hull.radius * Mathf.Abs(ship.transform.lossyScale.x);
+            _hull = ship.GetComponent<CapsuleCollider2D>();
+            _hullSize = Vector2.Scale(_hull.size, new Vector2(Mathf.Abs(ship.transform.lossyScale.x),
+                Mathf.Abs(ship.transform.lossyScale.y)));
+            _hullRadius = _hullSize.y * 0.5f;
             _extraReach = extraReach;
         }
 
@@ -52,11 +55,13 @@ namespace Undergrid.Expedition
             if (relative.sqrMagnitude > 6.25f) return false;
 
             Vector2 center = LandingCenter(hit);
-            if (Physics2D.OverlapCircle(center, _hullRadius, _surfaceMask)) return false;
+            float landedAngle = Vector2.SignedAngle(Vector2.up, hit.normal);
+            if (Physics2D.OverlapCapsule(center, _hullSize, _hull.direction, landedAngle, _surfaceMask))
+                return false;
             Vector2 travel = center - _ship.position;
             if (travel.sqrMagnitude < 0.0025f) return true;
-            return !Physics2D.CircleCast(_ship.position, _hullRadius * 0.86f,
-                travel.normalized, travel.magnitude, _surfaceMask);
+            return !Physics2D.CapsuleCast(_ship.position, _hullSize * 0.86f,
+                _hull.direction, _ship.rotation, travel.normalized, travel.magnitude, _surfaceMask);
         }
 
         internal void Park(RaycastHit2D surface)

@@ -22,6 +22,7 @@ namespace Undergrid.Expedition
         }
         internal void Open(Sortie cargo, RecoveryContract contract, float capacity, float reinforcedCapacity,
             float sampleMass) => _menu.Show(cargo, contract, capacity, reinforcedCapacity, sampleMass);
+        internal void OpenHold(Sortie cargo) => _menu.ShowHold(cargo);
         internal Vector2 Dock => _root.TransformPoint(new Vector2(1.7f, SurfaceY + 1.21f));
         internal Vector2 Terminal => _root.TransformPoint(new Vector2(TerminalX, SurfaceY + 0.55f));
 

@@ -249,6 +249,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _ship: {fileID: 1689069910}
+  _carrierCutaway: {fileID: 21300000, guid: 919edd39aae344ec8d891312eb23acbf, type: 3}
   _miner: {fileID: 1129860463}
   _station: {fileID: 218346065}
   _camera: {fileID: 2116345062}
@@ -535,8 +536,8 @@ Rigidbody2D:
   m_SleepingMode: 1
   m_CollisionDetection: 1
   m_Constraints: 4
---- !u!58 &1689069911
-CircleCollider2D:
+--- !u!70 &1689069911
+CapsuleCollider2D:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
@@ -570,7 +571,8 @@ CircleCollider2D:
   m_CompositeOperation: 0
   m_CompositeOrder: 0
   m_Offset: {x: 0, y: 0}
-  m_Radius: 0.78
+  m_Size: {x: 3.17, y: 1.56}
+  m_Direction: 1
 --- !u!212 &1689069912
 SpriteRenderer:
   m_ObjectHideFlags: 0
@@ -615,7 +617,7 @@ SpriteRenderer:
   m_SortingLayerID: 0
   m_SortingLayer: 0
   m_SortingOrder: 3
-  m_Sprite: {fileID: 21300000, guid: 051ac1605148a5049a1da854aad28b05, type: 3}
+  m_Sprite: {fileID: 21300000, guid: 69517fde691b4878931a8cd4c0362384, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 0
   m_FlipY: 0

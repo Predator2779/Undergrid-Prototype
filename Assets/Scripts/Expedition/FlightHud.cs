@@ -36,7 +36,7 @@ namespace Undergrid.Expedition
             Sortie cargo = _flight.Cargo;
 
             Card(new Rect(18, 18, 236, 84), Aqua);
-            Text(new Rect(31, 26, 201, 26), cargo.OnBoard ? "ПЕРЕВОЗЧИК" : "СТАРАТЕЛЬ", Color.white, _title);
+            Text(new Rect(31, 26, 201, 26), _flight.InsideCarrier ? "ПАЛУБА" : cargo.OnBoard ? "ПЕРЕВОЗЧИК" : "СТАРАТЕЛЬ", Color.white, _title);
             Text(new Rect(31, 54, 220, 22), $"Трюм {cargo.HoldCount}/{cargo.HoldSize}     Ранец {cargo.PackCount}/{cargo.PackSize}", Dim, _body);
             Text(new Rect(31, 77, 220, 19), $"{cargo.Credits} кр.     Груз {cargo.CargoValue} кр.", Amber, _small);
 
@@ -46,7 +46,8 @@ namespace Undergrid.Expedition
             Bar(width - 240, 59, cargo.OnBoard ? $"Топливо   {_flight.Fuel:0}%" : $"Заряд   {cargo.Charge:0}%",
                 cargo.OnBoard ? _flight.Fuel : cargo.Charge, Aqua);
 
-            DrawCompass(width - 89, 180);
+            if (_flight.InsideCarrier) DrawCarrierLabels(width, height, scale);
+            else DrawCompass(width - 89, 180);
             Card(new Rect(18, 110, 388, 32), Aqua);
             Text(new Rect(30, 111, 369, 29), _flight.ContractObjective, Aqua, _small);
             string hint = _flight.Notice ?? _flight.NearbyAction;
@@ -73,6 +74,23 @@ namespace Undergrid.Expedition
 
             GUI.matrix = original;
             GUI.color = previous;
+        }
+
+        private void DrawCarrierLabels(float width, float height, float scale)
+        {
+            CarrierLabel(CarrierInterior.Spot.RearHatch, "Задний люк", width, height, scale);
+            CarrierLabel(CarrierInterior.Spot.Hold, "Трюм", width, height, scale);
+            CarrierLabel(CarrierInterior.Spot.Helm, "Кабина", width, height, scale);
+            CarrierLabel(CarrierInterior.Spot.FrontHatch, "Передний люк", width, height, scale);
+        }
+
+        private void CarrierLabel(CarrierInterior.Spot spot, string label, float width, float height, float scale)
+        {
+            Vector3 marker = _flight.CarrierMarker(spot);
+            float x = Mathf.Clamp(marker.x / scale - 53, 12, width - 118);
+            float y = Mathf.Clamp(height - marker.y / scale - 30, 106, height - 90);
+            Card(new Rect(x, y, 106, 23), Ice);
+            Text(new Rect(x + 4, y, 98, 23), label, Dim, _center);
         }
 
         private void Bar(float x, float y, string name, float percentage, Color color)
