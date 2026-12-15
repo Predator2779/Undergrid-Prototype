@@ -52,35 +52,24 @@ namespace Undergrid.Expedition
             WarehouseSize = warehouseSize;
         }
 
-        /// <summary>Разрешает выход с корабля. Переполненный трюм не мешает посещению станции.</summary>
-        public bool TryLeave(bool docked = false)
+        /// <summary>Отмечает выход с корабля, если старатель находился на борту.</summary>
+        public bool TryLeave()
         {
-            if (!OnBoard || !docked && HoldCount >= HoldSize) return false;
+            if (!OnBoard) return false;
             LeaveShip();
             return true;
         }
 
-        /// <summary>Отмечает выход через люк. Свободное место проверяется при добыче.</summary>
+        /// <summary>Отмечает выход через люк. Свободное место проверяется при подборе.</summary>
         public void LeaveShip() => OnBoard = false;
 
-        /// <summary>Проверяет наличие заряда и свободной ёмкости для добычи.</summary>
-        public bool CanMine(int value, int energy)
+        /// <summary>Подбирает свободный груз в ранец. Место в трюме и заряд проверяются отдельно.</summary>
+        public bool TryCollect(CargoKind kind)
         {
-            if (OnBoard || value < 0 || energy < 0 || Charge < energy) return false;
-            return value == 0 || (PackCount < PackSize && HoldCount + PackCount < HoldSize);
-        }
-
-        /// <summary>Списывает энергию и принимает добычу одной клетки.</summary>
-        public bool TryMine(CargoKind kind, int energy)
-        {
-            if (!CanMine(kind.Value, energy)) return false;
-            Charge -= energy;
-            if (kind.Value > 0) Add(_pack, kind, 1);
+            if (OnBoard || kind.Value <= 0 || PackCount >= PackSize) return false;
+            Add(_pack, kind, 1);
             return true;
         }
-
-        /// <summary>Списывает энергию при операции с породой, заданной стоимостью.</summary>
-        public bool TryMine(int value, int energy) => TryMine(new CargoKind($"ore-{value}", "Руда", value), energy);
 
         /// <summary>Расходует заряд на тягу вне корабля.</summary>
         public void UseThruster(float cost)

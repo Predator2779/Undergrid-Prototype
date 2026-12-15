@@ -16,6 +16,11 @@ namespace Undergrid.Expedition
         private const float DeckY = -3.2f;
         private const float ExitX = -4.4f;
         private const float ConsoleX = -0.75f;
+        private const float AntennaX = -5.62f;
+        internal const float AntennaHeight = 13.5f;
+        private const float BayX = AntennaX + 5.2f;
+        private const float BayY = SurfaceY + AntennaHeight * (2f / 3f);
+        private const float BayRadius = 3.25f;
         private readonly StationMenu _menu;
         private readonly Transform _rooms;
         private readonly Transform _facade;
@@ -23,7 +28,7 @@ namespace Undergrid.Expedition
         internal bool Inside => _rooms.gameObject.activeSelf;
         internal float DeckX => _deckX;
         internal Vector2 Entrance => _root.TransformPoint(new Vector2(TerminalX, SurfaceY + 0.55f));
-        internal Vector2 RecoveryBay => _root.TransformPoint(new Vector2(11.5f, SurfaceY + 0.9f));
+        internal Vector2 RecoveryBay => _root.TransformPoint(new Vector2(BayX, BayY));
         internal Vector2 DeckPosition => _root.TransformPoint(new Vector2(_deckX, DeckY + 0.29f));
         internal bool AtDoor => Mathf.Abs(_deckX - ExitX) < 0.52f;
         internal bool AtConsole => Mathf.Abs(_deckX - ConsoleX) < 0.50f;
@@ -70,6 +75,7 @@ namespace Undergrid.Expedition
             _facade = BuildFacade();
             _rooms = BuildRooms();
             _rooms.gameObject.SetActive(false);
+            BuildAntenna();
             BuildRecoveryBay();
             _menu = new StationMenu(_root, confirmed);
         }
@@ -78,6 +84,30 @@ namespace Undergrid.Expedition
         {
             Vector2 local = _root.InverseTransformPoint(point);
             return Mathf.Abs(local.x) < PadWidth * 0.5f && local.y >= SurfaceY && local.y < SurfaceY + 2.8f;
+        }
+
+        internal float LadderHeight(Vector2 world) =>
+            Mathf.Clamp(_root.InverseTransformPoint(world).y - SurfaceY - 0.30f, 0, AntennaHeight);
+
+        internal Vector2 LadderPosition(float height) =>
+            _root.TransformPoint(new Vector2(AntennaX, SurfaceY + 0.30f + height));
+
+        internal bool NearLadder(Vector2 world)
+        {
+            Vector2 point = _root.InverseTransformPoint(world);
+            return Mathf.Abs(point.x - AntennaX) < 0.66f && point.y >= SurfaceY && point.y <= SurfaceY + AntennaHeight + 0.58f;
+        }
+
+        internal string NameAt(Vector2 point)
+        {
+            if ((point - RecoveryBay).sqrMagnitude <= BayRadius * BayRadius) return "Приёмка глыб";
+            if (NearLadder(point)) return "Антенна";
+            Vector2 local = _root.InverseTransformPoint(point);
+            if (Mathf.Abs(local.x - TerminalX) < 1.1f && local.y >= SurfaceY && local.y <= SurfaceY + 1.49f)
+                return "Терминал станции";
+            if (Mathf.Abs(local.x) <= PadWidth * 0.5f && local.y <= SurfaceY && local.y >= SurfaceY - PadHeight)
+                return "Платформа станции";
+            return null;
         }
 
         internal bool NearEntrance(Vector2 point) => Vector2.Distance(point, Entrance) < 0.96f;
@@ -99,7 +129,7 @@ namespace Undergrid.Expedition
 
         internal bool Contains(Asteroid body, bool expanded)
         {
-            float radius = expanded ? 4.6f : 3.25f;
+            float radius = expanded ? 4.6f : BayRadius;
             Vector2 distance = body.Body.worldCenterOfMass - RecoveryBay;
             return distance.sqrMagnitude <= radius * radius;
         }
@@ -148,21 +178,58 @@ namespace Undergrid.Expedition
             return rooms;
         }
 
-        private void BuildRecoveryBay()
+        private void BuildAntenna()
         {
-            const float bayX = 11.5f;
-            float y = SurfaceY + 0.9f;
-            var bay = Group("Приёмка глыб");
-            var baseColor = new Color(0.20f, 0.29f, 0.36f);
-            var amber = FlightEffects.SaleColor;
-            Renderer("Балка", new Vector2(7.4f, SurfaceY - 0.18f), new Vector2(2.85f, 0.26f), baseColor, 1, bay);
+            Transform mast = Group("Антенна станции");
+            var steel = new Color(0.23f, 0.34f, 0.43f);
+            var dark = new Color(0.093f, 0.18f, 0.28f);
+            var rung = new Color(0.45f, 0.60f, 0.67f);
+            float top = SurfaceY + AntennaHeight;
+            Renderer("Основа мачты", new Vector2(AntennaX, SurfaceY + AntennaHeight * 0.49f),
+                new Vector2(0.88f, AntennaHeight * 0.98f), dark, -1, mast);
+            for (int side = -1; side <= 1; side += 2)
+                Renderer("Направляющая лестницы", new Vector2(AntennaX + side * 0.31f, SurfaceY + AntennaHeight * 0.5f),
+                    new Vector2(0.092f, AntennaHeight), steel, 1, mast);
+            for (int i = 0; i < 29; i++)
+                Renderer("Ступень антенны", new Vector2(AntennaX, SurfaceY + 0.16f + i * 0.47f),
+                    new Vector2(0.57f, 0.054f), rung, 2, mast);
+            Renderer("Верхняя площадка", new Vector2(AntennaX, top + 0.04f),
+                new Vector2(1.48f, 0.16f), steel, 2, mast);
+            Renderer("Маяк антенны", new Vector2(AntennaX, top + 0.63f),
+                new Vector2(0.10f, 0.37f), FlightEffects.ScanColor, 3, mast);
+            Renderer("Поперечина панелей", new Vector2(AntennaX, top - 1.68f),
+                new Vector2(7.7f, 0.14f), steel, 1, mast);
             for (int side = -1; side <= 1; side += 2)
             {
-                float edge = bayX + side * 3.25f;
-                Renderer("Приёмная стойка", new Vector2(edge, y - 0.65f), new Vector2(0.26f, 2.1f), baseColor, 2, bay);
-                Renderer("Угловой маяк", new Vector2(edge - side * 0.48f, y + 0.42f), new Vector2(1.15f, 0.11f), amber, 3, bay);
+                var panel = Group(side < 0 ? "Левая солнечная панель" : "Правая солнечная панель");
+                panel.SetParent(mast, false);
+                panel.localPosition = new Vector2(AntennaX + side * 2.45f, top - 1.68f);
+                panel.localRotation = Quaternion.Euler(0, 0, side * 7f);
+                Renderer("Рамка панели", Vector2.zero, new Vector2(2.8f, 0.96f), steel, 1, panel);
+                for (int i = 0; i < 7; i++)
+                    Renderer("Фотоэлемент", new Vector2(-1.15f + i * 0.383f, 0),
+                        new Vector2(0.32f, 0.78f), Color.Lerp(new Color(0.12f, 0.24f, 0.45f),
+                            new Color(0.23f, 0.39f, 0.63f), (i % 3) * 0.28f), 2, panel);
+            }
+        }
+
+        private void BuildRecoveryBay()
+        {
+            var bay = Group("Приёмка глыб на мачте");
+            var steel = new Color(0.20f, 0.29f, 0.36f);
+            var amber = FlightEffects.SaleColor;
+            float beamEnd = BayX + BayRadius;
+            Renderer("Ферма приёмки", new Vector2((AntennaX + beamEnd) * 0.5f, BayY - 1.35f),
+                new Vector2(beamEnd - AntennaX, 0.23f), steel, 1, bay);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float edge = BayX + side * BayRadius;
+                Renderer("Приёмная стойка", new Vector2(edge, BayY - 0.25f),
+                    new Vector2(0.22f, 2.12f), steel, 2, bay);
+                Renderer("Маяк приёмки", new Vector2(edge - side * 0.44f, BayY + 0.76f),
+                    new Vector2(1.08f, 0.105f), amber, 3, bay);
                 for (int i = 0; i < 5; i++)
-                    Renderer("Граница приёмки", new Vector2(bayX + side * (0.28f + i * 0.66f), y - 0.9f),
+                    Renderer("Граница приёмки", new Vector2(BayX + side * (0.28f + i * 0.66f), BayY - 1.11f),
                         new Vector2(0.45f, 0.065f), amber, 2, bay);
             }
         }

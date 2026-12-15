@@ -32,8 +32,8 @@ namespace Undergrid.Tests
             cargo.RestoreStack(Sortie.Place.Hold, ore, 1);
             cargo.RestoreStack(Sortie.Place.Warehouse, ore, 5);
             cargo.LeaveShip();
-            Assert.IsTrue(cargo.TryMine(ore, 4));
-            Assert.IsTrue(cargo.TryMine(ore, 4));
+            Assert.IsTrue(cargo.TryCollect(ore));
+            Assert.IsTrue(cargo.TryCollect(ore));
 
             var spill = cargo.SpillPack();
             cargo.EnterShip();

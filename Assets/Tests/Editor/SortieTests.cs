@@ -6,13 +6,16 @@ namespace Undergrid.Tests
     /// <summary>Проверяет границы между добычей, перегрузкой и продажей.</summary>
     public class SortieTests
     {
+        private static readonly CargoKind Copper = new("copper", "Медь", 6);
+        private static readonly CargoKind Stone = new("stone", "Каменная порода", 1);
+
         [Test]
         public void SaleRequiresDockingAndPaysOnce()
         {
             var sortie = new Sortie(2, 4);
-            Assert.IsFalse(sortie.TryMine(6, 3));
+            Assert.IsFalse(sortie.TryCollect(Copper));
             Assert.IsTrue(sortie.TryLeave());
-            Assert.IsTrue(sortie.TryMine(6, 3));
+            Assert.IsTrue(sortie.TryCollect(Copper));
             Assert.AreEqual(0, sortie.Sell(true));
             sortie.Board();
             sortie.Board();
@@ -28,7 +31,7 @@ namespace Undergrid.Tests
         {
             var sortie = new Sortie(1, 1);
             sortie.TryLeave();
-            sortie.TryMine(6, 3);
+            sortie.TryCollect(Copper);
             sortie.Board();
             Assert.AreEqual(0, sortie.Sell(false, 18));
             Assert.AreEqual(24, sortie.Sell(true, 18));
@@ -38,38 +41,31 @@ namespace Undergrid.Tests
         }
 
         [Test]
-        public void RejectsExcessOreWithoutChargingAndReservesHoldSpace()
+        public void CollectChecksBackpackSpaceIndependentlyOfHoldAndCharge()
         {
-            var sortie = new Sortie(2, 3);
-            sortie.TryLeave();
-            sortie.TryMine(6, 3);
-            sortie.TryMine(8, 4);
-            Assert.IsFalse(sortie.TryMine(8, 4));
-            Assert.AreEqual(93, sortie.Charge);
-            sortie.Board();
-            sortie.TryLeave();
-            Assert.IsTrue(sortie.TryMine(6, 3));
-            Assert.IsFalse(sortie.TryMine(6, 3));
-            sortie.Board();
-            Assert.IsFalse(sortie.TryLeave());
-            Assert.AreEqual(20, sortie.Sell(true));
+            var sortie = new Sortie(2, 1);
+            sortie.RestoreStack(Sortie.Place.Hold, Copper, 1);
             Assert.IsTrue(sortie.TryLeave());
+            sortie.UseThruster(100);
+            Assert.IsTrue(sortie.TryCollect(Copper));
+            Assert.IsTrue(sortie.TryCollect(Stone));
+            Assert.IsFalse(sortie.TryCollect(Copper));
+            Assert.AreEqual(0, sortie.Charge);
+            Assert.AreEqual(2, sortie.PackCount);
+            Assert.AreEqual(1, sortie.HoldCount);
         }
 
         [Test]
-        public void WasteCostsEnergyButNoSlotAndBoardingRestoresCharge()
+        public void CollectedStoneCanBeSoldWithoutUsingSuitCharge()
         {
             var sortie = new Sortie(1, 1);
             sortie.TryLeave();
-            sortie.UseThruster(96);
-            Assert.IsTrue(sortie.TryMine(0, 1));
-            Assert.IsFalse(sortie.TryMine(8, 4));
-            Assert.AreEqual(0, sortie.PackCount);
-            Assert.IsTrue(sortie.TryMine(6, 3));
-            Assert.AreEqual(0, sortie.Charge);
+            sortie.UseThruster(25);
+            Assert.IsTrue(sortie.TryCollect(Stone));
+            Assert.AreEqual(75, sortie.Charge);
             sortie.Board();
             Assert.AreEqual(100, sortie.Charge);
-            Assert.AreEqual(6, sortie.CargoValue);
+            Assert.AreEqual(1, sortie.Sell(true));
         }
     }
 }

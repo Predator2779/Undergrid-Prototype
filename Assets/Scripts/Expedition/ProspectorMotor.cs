@@ -22,6 +22,8 @@ namespace Undergrid.Expedition
         private float _releaseTime;
         private Vector2 _normal;
         private float _gap;
+        private Vector2 _contact;
+        private Asteroid _groundRock;
         private Rigidbody2D _ground;
 
         internal bool Walking => _ground && _ground.gameObject.activeInHierarchy;
@@ -38,6 +40,7 @@ namespace Undergrid.Expedition
         internal void Reset()
         {
             _ground = null;
+            _groundRock = null;
             _normal = _surfaceUp = Vector2.up;
             _lastGround = null;
             _releaseTime = 0;
@@ -63,17 +66,19 @@ namespace Undergrid.Expedition
                 if (_lastGround == _ground)
                     _surfaceUp = Quaternion.Euler(0, 0, Mathf.DeltaAngle(_groundAngle, _ground.rotation)) * _surfaceUp;
                 else if (previous != _ground)
-                    _surfaceUp = _normal;
+                    _surfaceUp = SampleHorizon();
 
                 _groundAngle = _ground.rotation;
                 _lastGround = _ground;
-                Vector2 target = SampleSurfaceNormal();
+                Vector2 target = SampleHorizon();
                 float change = Vector2.Angle(_surfaceUp, target);
-                float damping = change > surfaceTolerance ? NormalDamping * 1.35f : NormalDamping * 0.58f;
-                _surfaceUp = Vector2.Lerp(_surfaceUp, target, 1 - Mathf.Exp(-damping * Time.fixedDeltaTime)).normalized;
+                if (change > Mathf.Max(1f, surfaceTolerance * 0.2f))
+                    _surfaceUp = Vector2.Lerp(_surfaceUp, target, 1 - Mathf.Exp(-NormalDamping * Time.fixedDeltaTime)).normalized;
                 float angle = Vector2.SignedAngle(Vector2.up, _surfaceUp);
                 _body.MoveRotation(Mathf.MoveTowardsAngle(_body.rotation, angle, AlignmentSpeed * Time.fixedDeltaTime));
-                Vector2 tangent = -Vector2.Perpendicular(_surfaceUp);
+                // Сапоги следуют контакту. Направление корпуса задаёт сглаженный горизонт.
+                Vector2 tangent = -Vector2.Perpendicular(_normal);
+                if (Vector2.Dot(tangent, -Vector2.Perpendicular(_surfaceUp)) < 0) tangent = -tangent;
                 float correction = Mathf.Clamp((BootClearance - _gap) * 22f, -1.5f, 1f);
                 _body.linearVelocity = _ground.GetPointVelocity(_body.position) +
                     tangent * (WalkSpeed * input.x) + _normal * correction;
@@ -89,29 +94,17 @@ namespace Undergrid.Expedition
             }
 
             if (turn != 0) _body.MoveRotation(_body.rotation + turn);
-            Vector2 desired = input;
-            if (boost && desired.sqrMagnitude < 0.01f)
-                desired = _body.linearVelocity.sqrMagnitude > 0.09f
-                    ? _body.linearVelocity.normalized : (Vector2)_body.transform.up;
-            Thrust = Steer(_body, desired * speed * (boost ? 1.65f : 1f),
-                _field.GravityAt(_body.position), boost ? 18f : 8f, _field.SectorRadius);
+            Vector2 gravity = _field.GravityAt(_body.position);
+            Thrust = boost
+                ? Accelerate(_body, input, _body.transform.up, gravity, 7.5f, _field.SectorRadius)
+                : Steer(_body, input * speed, gravity, 8f, _field.SectorRadius);
         }
 
-        private Vector2 SampleSurfaceNormal()
+        private Vector2 SampleHorizon()
         {
-            if (_ground.bodyType == RigidbodyType2D.Static) return _normal;
-
-            Vector2 tangent = -Vector2.Perpendicular(_normal);
-            Vector2 raised = _body.position + _normal * 0.22f;
-            RaycastHit2D left = Physics2D.Raycast(raised - tangent * 0.42f, -_normal, 1f, _field.RockMask);
-            RaycastHit2D right = Physics2D.Raycast(raised + tangent * 0.42f, -_normal, 1f, _field.RockMask);
-            if (left.rigidbody == _ground && right.rigidbody == _ground)
-            {
-                Vector2 across = right.point - left.point;
-                Vector2 average = Vector2.Perpendicular(across).normalized;
-                if (Vector2.Dot(average, _normal) > 0.3f) return average;
-            }
-            return _normal;
+            if (!_groundRock) return _normal;
+            float span = Mathf.Clamp(Mathf.Max(_groundRock.CellScale * 12, _groundRock.Radius * 0.33f), 1.2f, 6f);
+            return _groundRock.Horizon(_contact, _normal, span);
         }
 
         private void FindSupport()
@@ -123,7 +116,8 @@ namespace Undergrid.Expedition
             for (int i = 0; i < count; i++)
             {
                 Collider2D surface = _neighbors[i];
-                Vector2 outwards = _body.position - surface.ClosestPoint(_body.position);
+                Vector2 point = surface.ClosestPoint(_body.position);
+                Vector2 outwards = _body.position - point;
                 float distance = outwards.magnitude;
                 if (distance < 0.001f || !surface.attachedRigidbody) continue;
                 Vector2 normal = outwards / distance;
@@ -134,8 +128,10 @@ namespace Undergrid.Expedition
                 best = weight;
                 support = surface.attachedRigidbody;
                 nearest = normal;
+                _contact = point;
             }
             bool landing = support && _ground != support;
+            if (_ground != support) _groundRock = support ? support.GetComponent<Asteroid>() : null;
             _ground = support;
             if (!support) return;
             _gap = GripGap - best;
@@ -158,6 +154,28 @@ namespace Undergrid.Expedition
                 float reducedMass = _body.mass * support.mass / (_body.mass + support.mass);
                 support.AddForceAtPosition(_normal * (closingSpeed * reducedMass), _body.position, ForceMode2D.Impulse);
             }
+        }
+
+        internal static Vector2 Accelerate(Rigidbody2D body, Vector2 input, Vector2 forward, Vector2 gravity,
+            float thrust, float sectorRadius)
+        {
+            Vector2 heading = input.sqrMagnitude > 0.01f ? input.normalized :
+                body.linearVelocity.sqrMagnitude > 0.09f ? body.linearVelocity.normalized : forward;
+            Vector2 acceleration = heading * thrust;
+            float radius = body.position.magnitude;
+            if (radius > 0.01f)
+            {
+                Vector2 outward = body.position / radius;
+                float velocity = Mathf.Max(0, Vector2.Dot(body.linearVelocity, outward));
+                float brakeDistance = velocity * velocity / Mathf.Max(0.1f, 2 * thrust);
+                if (radius + brakeDistance >= sectorRadius)
+                {
+                    float requested = Mathf.Max(0, Vector2.Dot(acceleration, outward));
+                    acceleration -= outward * (requested + (velocity > 0 ? thrust : 0));
+                }
+            }
+            body.AddForce((acceleration + gravity) * body.mass);
+            return acceleration;
         }
 
         internal static Vector2 Steer(Rigidbody2D body, Vector2 desired, Vector2 gravity, float limit, float sectorRadius)

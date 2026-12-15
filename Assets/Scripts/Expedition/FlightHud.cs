@@ -64,13 +64,15 @@ namespace Undergrid.Expedition
             }
 
             Vector2 pointer = new(Input.mousePosition.x / scale, height - Input.mousePosition.y / scale);
-            if (!cargo.OnBoard) Reticle(pointer);
+            if (!cargo.OnBoard && !_flight.InsideStation && !_flight.Climbing) Reticle(pointer);
             if (_flight.HoverLabel != null)
             {
-                float x = Mathf.Clamp(pointer.x + 16, 8, width - 196);
-                float y = Mathf.Clamp(pointer.y + 13, 8, height - 38);
-                Card(new Rect(x, y, 188, 28), Aqua);
-                Text(new Rect(x + 9, y + 2, 172, 24), _flight.HoverLabel, Color.white, _body);
+                float labelWidth = Mathf.Clamp(_body.CalcSize(new GUIContent(_flight.HoverLabel)).x + 25, 82, 260);
+                float x = pointer.x + labelWidth + 23 <= width ? pointer.x + 16 : pointer.x - labelWidth - 16;
+                x = Mathf.Clamp(x, 8, width - labelWidth - 8);
+                float y = Mathf.Clamp(pointer.y + 14, 8, height - 32);
+                Card(new Rect(x, y, labelWidth, 25), Aqua);
+                Text(new Rect(x + 9, y + 1, labelWidth - 15, 23), _flight.HoverLabel, Color.white, _body);
             }
 
             GUI.matrix = original;

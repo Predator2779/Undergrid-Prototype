@@ -14,9 +14,10 @@ namespace Undergrid.Tests
         {
             var cargo = new Sortie(4, 8);
             cargo.LeaveShip();
-            cargo.TryMine(Copper, 5);
-            cargo.TryMine(Copper, 5);
-            cargo.TryMine(Silver, 5);
+            cargo.UseThruster(15);
+            cargo.TryCollect(Copper);
+            cargo.TryCollect(Copper);
+            cargo.TryCollect(Silver);
 
             Assert.AreEqual(0, cargo.UnloadPack());
             cargo.EnterShip();

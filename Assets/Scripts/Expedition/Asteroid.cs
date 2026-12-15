@@ -15,6 +15,14 @@ namespace Undergrid.Expedition
         internal HexLayout Layout { get; set; }
         internal float CellScale => Layout.Scale;
         internal Vector2 WorldCenter(RockCell cell) => transform.TransformPoint(cell.Center);
+        internal Vector2 Horizon(Vector2 contact, Vector2 outward, float span)
+        {
+            if (Geometry == null) return outward;
+            Vector2 normal = Geometry.Horizon(transform.InverseTransformPoint(contact),
+                transform.InverseTransformDirection(outward), span);
+            return transform.TransformDirection(normal);
+        }
+
         internal bool IsFragment { get; set; }
         internal bool IsContractSample { get; set; }
         internal int Profile { get; set; }

@@ -13,9 +13,9 @@ namespace Undergrid.Tests
         {
             var cargo = new Sortie(4, 8, 8);
             cargo.TryLeave();
-            Assert.IsTrue(cargo.TryMine(Copper, 0));
-            Assert.IsTrue(cargo.TryMine(Copper, 0));
-            Assert.IsTrue(cargo.TryMine(Silver, 0));
+            Assert.IsTrue(cargo.TryCollect(Copper));
+            Assert.IsTrue(cargo.TryCollect(Copper));
+            Assert.IsTrue(cargo.TryCollect(Silver));
             cargo.Board();
 
             Assert.IsTrue(cargo.Move(Sortie.Place.Hold, Sortie.Place.Warehouse, Copper, 1));
@@ -30,8 +30,8 @@ namespace Undergrid.Tests
         {
             var cargo = new Sortie(4, 8, 1);
             cargo.TryLeave();
-            cargo.TryMine(Silver, 0);
-            cargo.TryMine(Silver, 0);
+            cargo.TryCollect(Silver);
+            cargo.TryCollect(Silver);
             cargo.Board();
 
             Assert.IsFalse(cargo.Move(Sortie.Place.Hold, Sortie.Place.Warehouse, Silver, 2));

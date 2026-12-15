@@ -6,7 +6,7 @@ namespace Undergrid.Expedition
 {
     public sealed partial class FirstFlight
     {
-        [SerializeField, Tooltip("Текстура звёзд для повторяемого фона")] private SpriteRenderer _starTile;
+        [SerializeField, Tooltip("Фоновый спрайт из сцены")] private SpriteRenderer _starTile;
         [SerializeField, Tooltip("Фоновая музыка рейса")] private AudioClip _ambient;
         private RunMenu _runMenu;
         private AudioSource _music;
@@ -15,7 +15,8 @@ namespace Undergrid.Expedition
         private bool _emergencyUsed;
         private bool _emergencyPulse;
         private float _nextSimulation;
-        private float _nextRecovery;
+        private bool _climbing;
+        private float _ladderHeight;
 
         private void Start()
         {
@@ -62,8 +63,8 @@ namespace Undergrid.Expedition
                 reinforced = Contract.Reinforced, completed = Contract.Completed, emergencyUsed = _emergencyUsed,
                 docked = _parking.AtStation, support = asteroid, tow = _field.IndexOf(Tow),
                 towAnchor = _cable.Anchor, towLength = _cable.Length,
-                mode = IsPiloting ? 0 : InsideCarrier ? 1 : InsideStation ? 3 : 2,
-                deckPosition = InsideStation ? _port.DeckX : _cabin.DeckPosition,
+                mode = IsPiloting ? 0 : InsideCarrier ? 1 : InsideStation ? 3 : _climbing ? 4 : 2,
+                deckPosition = _climbing ? _ladderHeight : InsideStation ? _port.DeckX : _cabin.DeckPosition,
                 shipPosition = _ship.position, shipAngle = _ship.rotation, shipVelocity = _ship.linearVelocity,
                 shipFlip = _shipSprite.flipX, minerPosition = _miner.position, minerAngle = _miner.rotation,
                 minerVelocity = _miner.linearVelocity
@@ -87,7 +88,7 @@ namespace Undergrid.Expedition
             _ship.position = saved.shipPosition;
             _ship.rotation = saved.shipAngle;
             _ship.linearVelocity = saved.shipVelocity;
-            _field.SetSimulationOrigin(saved.mode == 2 ? saved.minerPosition : saved.shipPosition, saved.shipPosition);
+            _field.SetSimulationOrigin(saved.mode is 2 or 4 ? saved.minerPosition : saved.shipPosition, saved.shipPosition);
             Asteroid support = _field.AtIndex(saved.support);
             if (saved.docked || support)
                 _parking.RestoreParked(saved.docked ? _port.Support : support.Body, saved.shipPosition, saved.shipAngle);
@@ -99,6 +100,7 @@ namespace Undergrid.Expedition
                 _zoom = _cabinZoom;
             }
             else if (saved.mode == 3) EnterStation(saved.deckPosition);
+            else if (saved.mode == 4) EnterLadder(saved.deckPosition);
             else if (saved.mode == 2)
             {
                 _miner.gameObject.SetActive(true);
@@ -141,6 +143,43 @@ namespace Undergrid.Expedition
             Physics2D.SyncTransforms();
             _motor.Move(Vector2.zero, true, false, 0, _minerSpeed, _surfaceTolerance);
             _zoom = _minerZoom;
+            ResetIntent();
+        }
+
+        private void EnterLadder(float height)
+        {
+            _climbing = true;
+            _ladderHeight = Mathf.Clamp(height, 0, StationPort.AntennaHeight);
+            _miner.gameObject.SetActive(true);
+            _miner.simulated = false;
+            _motor.Reset();
+            _oxygen = 100;
+            _aimCell = null;
+            HoverLabel = null;
+            CancelDig();
+            ResetIntent();
+            PlaceMiner(_port.LadderPosition(_ladderHeight), 0);
+        }
+
+        private void Climb(float input, float seconds)
+        {
+            _ladderHeight = Mathf.Clamp(_ladderHeight + input * (seconds * 2.45f), 0, StationPort.AntennaHeight);
+            PlaceMiner(_port.LadderPosition(_ladderHeight), 0);
+        }
+
+        private void LeaveLadder()
+        {
+            _climbing = false;
+            bool onDeck = _ladderHeight < 0.27f;
+            _miner.simulated = true;
+            PlaceMiner(_port.LadderPosition(onDeck ? 0 : _ladderHeight) + Vector2.right * 0.42f, 0);
+            _motor.Reset();
+            _miner.linearVelocity = onDeck ? Vector2.zero : Vector2.right * 0.65f;
+            if (onDeck)
+            {
+                Physics2D.SyncTransforms();
+                _motor.Move(Vector2.zero, true, false, 0, _minerSpeed, _surfaceTolerance);
+            }
             ResetIntent();
         }
 

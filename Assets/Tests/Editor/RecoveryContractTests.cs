@@ -15,7 +15,7 @@ namespace Undergrid.Tests
             Assert.IsFalse(contract.TryComplete(cargo));
             Assert.IsFalse(contract.TryBuyReinforcement(cargo));
             Assert.IsTrue(cargo.TryLeave());
-            for (int i = 0; i < 4; i++) Assert.IsTrue(cargo.TryMine(Copper, 0));
+            for (int i = 0; i < 4; i++) Assert.IsTrue(cargo.TryCollect(Copper));
             cargo.Board();
             Assert.AreEqual(24, cargo.Sell(Sortie.Place.Hold, Copper, 4));
 

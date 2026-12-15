@@ -20,8 +20,10 @@ namespace Undergrid.Expedition
         [SerializeField, Range(0, 420), Tooltip("Дополнительные астероиды в секторе")] private int _extraAsteroids = 260;
         [SerializeField] private ElementDefinition _silver;
         [SerializeField] private ElementDefinition _amethyst;
-        [SerializeField, Range(1, 10), Tooltip("Максимальный просвет выработки с видимой задней породой, в гексах")]
-        private int _backingGap = 5;
+        [SerializeField, Range(1, 40), Tooltip("Максимальный просвет выработки с видимой задней породой, в гексах")]
+        private int _backingGap = 25;
+        [SerializeField, Min(1), Tooltip("Цена единицы обычной породы")]
+        private int _stonePrice = 1;
         internal int BackingGap => _backingGap;
         internal float CellScale => _hexScale;
         [SerializeField, Min(0.1f), Tooltip("Масса клетки пустой породы")] private float _rockMass = 1;
@@ -297,9 +299,9 @@ namespace Undergrid.Expedition
 
         private ElementDefinition PickOre(float richness, int profile)
         {
-            if (richness < 0.56f) return _rock;
-            if (richness < 0.72f) return profile switch { 1 => _silver, 2 => _amethyst, _ => _ore };
-            if (richness < 0.8f) return profile == 1 ? _ore : _silver;
+            if (richness < 0.63f) return _rock;
+            if (richness < 0.76f) return profile switch { 1 => _silver, 2 => _amethyst, _ => _ore };
+            if (richness < 0.86f) return profile == 1 ? _ore : _silver;
             return _amethyst;
         }
 
@@ -414,16 +416,26 @@ namespace Undergrid.Expedition
             return (cell.Material.Value > 0 ? _oreMass : _rockMass) * relativeScale * relativeScale;
         }
 
+        internal CargoKind CargoType(ElementDefinition material)
+        {
+            if (material == _rock) return new CargoKind("stone", "Каменная порода", _stonePrice);
+            return new CargoKind(material.Id, material.Id.ToLowerInvariant() switch
+            {
+                "copper" => "Медь",
+                "silver" => "Серебро",
+                "amethyst" => "Аметист",
+                _ => material.Id
+            }, material.Value);
+        }
+
         internal Color OreTint(ElementDefinition material) => material == _ore
             ? new Color(1f, 0.56f, 0.19f)
             : material.Value > 0 ? material.Color : new Color(0.31f, 0.38f, 0.51f);
 
         internal bool TryExtract(RockCell cell, Sortie sortie)
         {
-            if (cell == null || !cell.Active || !cell.Owner || cell.Owner.IsContractSample) return false;
+            if (cell == null || !cell.Active || !cell.Owner || cell.Owner.IsContractSample || sortie.OnBoard) return false;
             ElementDefinition material = cell.Material;
-            if (!sortie.CanMine(material.Value, material.EnergyCost) ||
-                !sortie.TryMine(0, material.EnergyCost)) return false;
 
             Asteroid source = cell.Owner;
             if (material.Value > 0) RemainingOre--;

@@ -18,6 +18,31 @@ namespace Undergrid.Expedition
         };
         private readonly Mesh _mesh;
         private readonly PolygonCollider2D _collider;
+        private readonly List<SurfaceContour> _contours = new();
+
+        private sealed class SurfaceContour
+        {
+            internal readonly Vector2[] Points;
+            internal readonly float[] Distances;
+
+            internal SurfaceContour(List<Vector2> points)
+            {
+                Points = points.ToArray();
+                Distances = new float[Points.Length + 1];
+                for (int i = 0; i < Points.Length; i++)
+                    Distances[i + 1] = Distances[i] + Vector2.Distance(Points[i], Points[(i + 1) % Points.Length]);
+            }
+
+            internal Vector2 AtDistance(float distance)
+            {
+                float wrapped = Mathf.Repeat(distance, Distances[^1]);
+                int index = System.Array.BinarySearch(Distances, wrapped);
+                if (index >= 0) return Points[index % Points.Length];
+                int start = ~index - 1;
+                float t = (wrapped - Distances[start]) / (Distances[start + 1] - Distances[start]);
+                return Vector2.Lerp(Points[start], Points[(start + 1) % Points.Length], t);
+            }
+        }
 
         internal AsteroidGeometry(GameObject root, Material material)
         {
@@ -115,7 +140,7 @@ namespace Undergrid.Expedition
 
         private void UpdateOutlines(Dictionary<Vector2Int, Vector2Int> edges, HexLayout layout)
         {
-            var paths = new List<List<Vector2>>();
+            _contours.Clear();
             while (edges.Count > 0)
             {
                 using var enumerator = edges.Keys.GetEnumerator();
@@ -132,11 +157,37 @@ namespace Undergrid.Expedition
 
                 if (path.Count < 4 || point != start) continue;
                 path.RemoveAt(path.Count - 1);
-                paths.Add(path);
+                _contours.Add(new SurfaceContour(path));
             }
 
-            _collider.pathCount = paths.Count;
-            for (int i = 0; i < paths.Count; i++) _collider.SetPath(i, paths[i]);
+            _collider.pathCount = _contours.Count;
+            for (int i = 0; i < _contours.Count; i++) _collider.SetPath(i, _contours[i].Points);
+        }
+
+        internal Vector2 Horizon(Vector2 contact, Vector2 outward, float span)
+        {
+            SurfaceContour nearest = null;
+            float along = 0;
+            float best = float.PositiveInfinity;
+            foreach (SurfaceContour path in _contours)
+            for (int i = 0; i < path.Points.Length; i++)
+            {
+                Vector2 start = path.Points[i];
+                Vector2 edge = path.Points[(i + 1) % path.Points.Length] - start;
+                float t = Mathf.Clamp01(Vector2.Dot(contact - start, edge) / Mathf.Max(0.000001f, edge.sqrMagnitude));
+                float squared = (contact - start - edge * t).sqrMagnitude;
+                if (squared >= best) continue;
+                best = squared;
+                nearest = path;
+                along = Mathf.Lerp(path.Distances[i], path.Distances[i + 1], t);
+            }
+
+            if (nearest == null) return outward;
+            float half = Mathf.Min(span * 0.5f, nearest.Distances[^1] * 0.22f);
+            Vector2 chord = nearest.AtDistance(along + half) - nearest.AtDistance(along - half);
+            if (chord.sqrMagnitude < 0.0001f) return outward;
+            Vector2 up = Vector2.Perpendicular(chord.normalized);
+            return Vector2.Dot(up, outward) >= 0 ? up : -up;
         }
 
         internal void Release() => Object.Destroy(_mesh);

@@ -135,6 +135,7 @@ namespace Undergrid.Expedition
 
         internal static Color CargoTint(CargoKind kind) => kind.Id.ToLowerInvariant() switch
         {
+            "stone" => new Color(0.61f, 0.67f, 0.79f),
             "copper" => new Color(0.98f, 0.54f, 0.27f),
             "silver" => new Color(0.65f, 0.89f, 1f),
             "amethyst" => new Color(0.81f, 0.56f, 1f),
@@ -185,6 +186,20 @@ namespace Undergrid.Expedition
             Object.Destroy(_nuggetTexture);
         }
 
+        internal string NameAt(Vector2 point, float reach)
+        {
+            float nearest = reach * reach;
+            string name = null;
+            foreach (LooseOre ore in _ore)
+            {
+                float distance = (ore.Body.position - point).sqrMagnitude;
+                if (distance > nearest) continue;
+                nearest = distance;
+                name = ore.Kind.Name;
+            }
+            return name;
+        }
+
         internal string Collect(Sortie cargo, float radius)
         {
             StringBuilder picked = null;
@@ -192,7 +207,7 @@ namespace Undergrid.Expedition
             {
                 LooseOre drop = _ore[i];
                 if (cargo.OnBoard || Time.time < drop.ReadyAt ||
-                    (drop.Body.position - _miner.position).sqrMagnitude > radius * radius || !cargo.TryMine(drop.Kind, 0))
+                    (drop.Body.position - _miner.position).sqrMagnitude > radius * radius || !cargo.TryCollect(drop.Kind))
                     continue;
 
                 _ore.RemoveAt(i);

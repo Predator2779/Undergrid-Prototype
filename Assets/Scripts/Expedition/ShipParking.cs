@@ -9,6 +9,8 @@ namespace Undergrid.Expedition
         private const float Clearance = 0.09f;
         private const float LandingSeconds = 0.45f;
         private const float MaxTouchImpulse = 0.2f;
+        private const float MaxLandingSpeed = 3.5f;
+        private static readonly float[] HullProbes = { 0, -0.26f, 0.26f, -0.44f, 0.44f };
         private readonly Rigidbody2D _ship;
         private readonly Rigidbody2D _station;
         private readonly CapsuleCollider2D _hull;
@@ -25,6 +27,8 @@ namespace Undergrid.Expedition
         private float _elapsed;
         private float _touchImpulse;
         private Vector2 _velocity;
+        private Vector2 _approachCenter;
+        private Vector2 _approachUp;
 
         internal bool IsParked { get; private set; }
         internal bool IsLanding { get; private set; }
@@ -56,32 +60,61 @@ namespace Undergrid.Expedition
 
         internal bool TryFindSurface(out RaycastHit2D hit)
         {
-            Vector2 down = -Up;
-            hit = Physics2D.Raycast(_ship.position, down, _hullRadius + _extraReach, _surfaceMask);
-            if (!hit.rigidbody || hit.distance < _hullRadius * 0.65f || Vector2.Dot(hit.normal, -down) < 0.6f)
-                return false;
+            Vector2 up = Up;
+            Vector2 across = -Vector2.Perpendicular(up);
+            foreach (float probe in HullProbes)
+            {
+                Vector2 origin = _ship.position + across * (_hullSize.x * probe);
+                hit = Physics2D.Raycast(origin, -up, _hullRadius + _extraReach, _surfaceMask);
+                if (!hit.rigidbody || hit.fraction <= 0 || Vector2.Dot(hit.normal, up) < 0.22f) continue;
 
-            Vector2 relative = _ship.linearVelocity - hit.rigidbody.GetPointVelocity(hit.point);
-            if (relative.sqrMagnitude > 6.25f) return false;
+                Vector2 normal = hit.rigidbody.TryGetComponent(out Asteroid rock)
+                    ? rock.Horizon(hit.point, hit.normal, _hullSize.x) : hit.normal;
+                if (Vector2.Dot(normal, up) < 0.43f) continue;
+                Vector2 relative = _ship.linearVelocity - hit.rigidbody.GetPointVelocity(hit.point);
+                if (relative.sqrMagnitude > MaxLandingSpeed * MaxLandingSpeed) continue;
+                if (FindBerth(hit, normal)) return true;
+            }
+            hit = default;
+            return false;
+        }
 
-            Vector2 center = LandingCenter(hit);
-            float landedAngle = Vector2.SignedAngle(Vector2.up, hit.normal);
-            if (Physics2D.OverlapCapsule(center, _hullSize, _hull.direction, landedAngle, _surfaceMask))
-                return false;
+        private bool FindBerth(RaycastHit2D surface, Vector2 up)
+        {
+            float angle = Vector2.SignedAngle(Vector2.up, up);
+            float height = Vector2.Dot(_ship.position - surface.point, up);
+            Vector2 plane = _ship.position - up * height;
+            float reach = _extraReach + _hullRadius;
+            Vector2 start = plane + up * (reach + _hullRadius);
+            // Опускаем весь корпус в ориентации посадки. Верхушки гексов определяют зазор,
+            // а положение корабля задаёт общий горизонт контура.
+            var contact = Physics2D.CapsuleCast(start, _hullSize, _hull.direction, angle, -up,
+                reach + _hullRadius, _surfaceMask);
+            if (contact.rigidbody != surface.rigidbody || contact.fraction <= 0) return false;
+
+            Vector2 center = contact.centroid + up * Clearance;
             Vector2 travel = center - _ship.position;
-            if (travel.sqrMagnitude < 0.0025f) return true;
-            return !Physics2D.CapsuleCast(_ship.position, _hullSize * 0.86f,
-                _hull.direction, _ship.rotation, travel.normalized, travel.magnitude, _surfaceMask);
+            if (travel.sqrMagnitude > (reach + Clearance) * (reach + Clearance)) return false;
+            if (travel.sqrMagnitude > 0.0025f)
+            {
+                var obstruction = Physics2D.CapsuleCast(_ship.position, _hullSize * 0.82f, _hull.direction,
+                    _ship.rotation, travel.normalized, travel.magnitude, _surfaceMask);
+                if (obstruction.collider && (obstruction.rigidbody != surface.rigidbody ||
+                    obstruction.distance < travel.magnitude - Clearance)) return false;
+            }
+            _approachCenter = center;
+            _approachUp = up;
+            return true;
         }
 
         internal void Park(RaycastHit2D surface)
         {
             var support = surface.rigidbody;
-            Vector2 center = LandingCenter(surface);
+            if (!support) return;
             Vector2 relative = _ship.linearVelocity - support.GetPointVelocity(surface.point);
-            float closing = Mathf.Max(0, -Vector2.Dot(relative, surface.normal));
+            float closing = Mathf.Max(0, -Vector2.Dot(relative, _approachUp));
             _touchImpulse = Mathf.Min(MaxTouchImpulse, closing * _ship.mass * 0.05f);
-            Attach(support, center, Vector2.SignedAngle(Vector2.up, surface.normal), surface.collider);
+            Attach(support, _approachCenter, Vector2.SignedAngle(Vector2.up, _approachUp), surface.collider);
             _elapsed = 0;
             IsLanding = true;
         }
@@ -94,9 +127,6 @@ namespace Undergrid.Expedition
             _ship.rotation = 0;
             _ship.transform.SetPositionAndRotation(center, Quaternion.identity);
         }
-
-        private Vector2 LandingCenter(RaycastHit2D surface) =>
-            surface.point + surface.normal * (_hullRadius + Clearance);
 
         private void Attach(Rigidbody2D support, Vector2 center, float rotation, Collider2D surface)
         {

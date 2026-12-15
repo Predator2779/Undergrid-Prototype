@@ -467,6 +467,8 @@ MonoBehaviour:
   _ore: {fileID: 11400000, guid: fb45d2eeee95acf428c322b2d79df37a, type: 2}
   _radius: 78
   _hexScale: 0.13
+  _backingGap: 25
+  _stonePrice: 1
   _extraAsteroids: 260
   _silver: {fileID: 11400000, guid: 83a321ac01334c42a9be1e9bbc9f1e4b, type: 2}
   _amethyst: {fileID: 11400000, guid: cabb7c705ddd46f58cbf12ca5c5bdb47, type: 2}
