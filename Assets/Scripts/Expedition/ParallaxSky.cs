@@ -8,6 +8,7 @@ namespace Undergrid.Expedition
         private readonly GameObject _view;
         private readonly Mesh _mesh;
         private readonly Material _material;
+        private Vector2 _phase;
 
         internal ParallaxSky(Transform host, SpriteRenderer source, Shader shader)
         {
@@ -31,6 +32,13 @@ namespace Undergrid.Expedition
             _material = new Material(shader);
             renderer.sharedMaterial = _material;
             renderer.sortingOrder = -20;
+        }
+
+        internal void Rebase(Vector2 delta)
+        {
+            if (!_material) return;
+            _phase -= delta * 0.21f;
+            _material.SetVector("_SectorPhase", new Vector4(_phase.x, _phase.y, 0, 0));
         }
 
         internal void Follow(Camera camera)

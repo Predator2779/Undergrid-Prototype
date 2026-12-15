@@ -36,7 +36,9 @@ namespace Undergrid.Expedition
         public int PackCount => Total(_pack);
         public int HoldCount => Total(_hold);
         public int WarehouseCount => Total(_warehouse);
+        public const int ExpeditionWarehouse = 160;
         public int Credits { get; private set; }
+        public int UnitsSold { get; private set; }
         public int CargoValue => Value(_pack) + Value(_hold);
         public float Charge { get; private set; } = 100;
         public bool OnBoard { get; private set; } = true;
@@ -131,6 +133,7 @@ namespace Undergrid.Expedition
         public int Sell(Place from, CargoKind kind, int count)
         {
             if (count <= 0 || !Take(Storage(from), kind, count)) return 0;
+            UnitsSold += count;
             int payment = kind.Value * count;
             Credits += payment;
             return payment;
@@ -147,9 +150,10 @@ namespace Undergrid.Expedition
         }
 
         /// <summary>Применяет состояние ранца и баланс из сохранённого рейса.</summary>
-        public void RestoreState(int credits, float charge, bool onBoard)
+        public void RestoreState(int credits, float charge, bool onBoard, int unitsSold = 0)
         {
             Credits = Math.Max(0, credits);
+            UnitsSold = Math.Max(0, unitsSold);
             Charge = Math.Clamp(charge, 0, 100);
             OnBoard = onBoard;
         }
@@ -168,6 +172,13 @@ namespace Undergrid.Expedition
             return cargo;
         }
 
+        /// <summary>Удаляет груз игрока и перевозчика после аварии.</summary>
+        public void LoseFlightCargo()
+        {
+            _pack.Clear();
+            _hold.Clear();
+        }
+
         public void Recharge() => Charge = 100;
         internal void ExpandWarehouse() => WarehouseSize += 40;
 
@@ -178,12 +189,14 @@ namespace Undergrid.Expedition
             return true;
         }
 
-        internal void AddCredits(int amount) => Credits += amount;
+        /// <summary>Начисляет положительную выплату за выполненное задание.</summary>
+        public void AddCredits(int amount) => Credits += Math.Max(0, amount);
 
         /// <summary>Разгружает трюм целиком в сценариях без терминала.</summary>
         public int Sell(bool atStation, int deliveredValue = 0)
         {
             if (!OnBoard || !atStation || deliveredValue < 0) return 0;
+            UnitsSold += HoldCount;
             int payment = Value(_hold) + deliveredValue;
             Credits += payment;
             _hold.Clear();

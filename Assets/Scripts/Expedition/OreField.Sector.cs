@@ -19,13 +19,14 @@ namespace Undergrid.Expedition
                 ((Vector2)transform.position + _sampleOffset, 2)
             };
             var random = new System.Random(_seed);
+            var options = RunArchive.Options ?? new RunArchive.WorldOptions();
             double planetRoll = random.NextDouble();
             int planets = planetRoll < 0.45 ? 1 : planetRoll < 0.90 ? 2 : 3;
             for (int i = 0; i < count; i++)
             {
                 bool special = i <= planets;
                 int introduction = i - planets;
-                bool debris = introduction is >= 4 and <= 6 || introduction > 6 && random.NextDouble() < 0.64;
+                bool debris = introduction is >= 4 and <= 6 || introduction > 6 && random.Next(100) < options.debrisPercent;
                 double draw = random.NextDouble();
                 var kind = i < planets ? CelestialKind.Planetoid : i == planets ? CelestialKind.AlienBase :
                     introduction switch
@@ -43,15 +44,23 @@ namespace Undergrid.Expedition
                     kind == CelestialKind.AlienBase ? 0.59f :
                     debris ? Mathf.Lerp(0.13f, 0.39f, (float)random.NextDouble()) : ScaleFor(i + 1);
                 bool tunnels = kind == CelestialKind.AlienBase ||
-                    !debris && kind == CelestialKind.Asteroid && size >= 10 && (introduction == 3 || random.NextDouble() < 0.38);
+                    !debris && kind == CelestialKind.Asteroid && size >= 10 && (introduction == 3 || random.Next(100) < options.tunnelPercent);
                 float extent = size * pitch * (special ? 1f : 1.16f);
                 float angle = (float)random.NextDouble() * Mathf.PI * 2f;
-                float fraction = special ? Mathf.Lerp(0.43f, 0.82f, (float)random.NextDouble()) :
-                    introduction == 3 ? Mathf.Lerp(0.16f, 0.28f, (float)random.NextDouble()) :
-                    Mathf.Lerp(0.055f + i % 4 * 0.23f, 0.28f + i % 4 * 0.225f, (float)random.NextDouble());
-                for (int attempt = 0; attempt < 30; attempt++, angle += 0.27f)
+                bool nearby = !special && introduction <= options.nearbyCount;
+                float depth = (float)random.NextDouble();
+                bool inBelt = random.Next(100) < options.beltPercent;
+                float distance = special ? _sectorRadius * Mathf.Lerp(0.46f, 0.82f, depth) :
+                    nearby ? Mathf.Lerp(24, 110, depth) :
+                    inBelt ? _sectorRadius * Mathf.Lerp(0.32f, 0.79f, depth) :
+                    _sectorRadius * Mathf.Sqrt(depth);
+                for (int attempt = 0; attempt < 42; attempt++, angle += 0.27f)
                 {
-                    Vector2 center = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * (_sectorRadius * fraction);
+                    float ring = nearby ? distance + 2 * (attempt / 7) : distance;
+                    Vector2 center = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * ring;
+                    if (!nearby && !special && !inBelt)
+                        center /= Mathf.Max(Mathf.Abs(Mathf.Cos(angle)), Mathf.Abs(Mathf.Sin(angle)));
+                    if (Mathf.Max(Mathf.Abs(center.x), Mathf.Abs(center.y)) > _sectorRadius - extent) continue;
                     if (placements.Exists(body =>
                     {
                         float clearance = body.radius + extent + (debris ? 0.6f : 2.2f);
@@ -120,17 +129,20 @@ namespace Undergrid.Expedition
             };
         }
 
-        private ElementDefinition SectorMaterial(CelestialKind kind, int profile, float richness, float core)
+        private ElementDefinition SectorMaterial(CelestialKind kind, int profile, float richness, float core, float trace)
         {
             if (kind == CelestialKind.Crystalloid)
-                return richness < 0.34f ? _rock : richness < 0.48f ? _silver : _amethyst;
+                return richness < 0.35f ? _rock : richness < 0.46f ? _silver :
+                    trace > 0.68f && richness > 0.62f ? _crystal : _amethyst;
             if (kind == CelestialKind.Metalloid)
-                return richness < 0.18f ? _rock : richness < 0.43f ? _ore : richness < 0.79f ? _iron : _silver;
+                return richness < 0.20f ? _rock : richness < 0.43f ? _ore : richness < 0.72f ? _iron :
+                    trace > 0.62f ? _platinum : _gold;
             if (kind == CelestialKind.Planetoid)
             {
                 float value = richness + core * 0.42f;
                 return value < 0.49f ? _rock : value < 0.66f ? _iron :
-                    value < 0.80f ? _ore : value < 0.97f ? _silver : _amethyst;
+                    value < 0.80f ? _ore : value < 0.91f ? _silver : value < 1.03f ? _gold :
+                    trace > 0.55f ? _crystal : _platinum;
             }
             return PickOre(richness, profile);
         }

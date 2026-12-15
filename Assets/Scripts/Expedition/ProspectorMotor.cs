@@ -26,6 +26,7 @@ namespace Undergrid.Expedition
         private Asteroid _groundRock;
         private Rigidbody2D _ground;
 
+        internal Rigidbody2D Ground => Walking ? _ground : null;
         internal bool Walking => _ground && _ground.gameObject.activeInHierarchy;
 
         internal ProspectorMotor(Rigidbody2D body, OreField field)
@@ -96,8 +97,8 @@ namespace Undergrid.Expedition
             if (turn != 0) _body.MoveRotation(_body.rotation + turn);
             Vector2 gravity = _field.GravityAt(_body.position);
             Thrust = boost
-                ? Accelerate(_body, input, _body.transform.up, gravity, 7.5f, _field.SectorRadius)
-                : Steer(_body, input * speed, gravity, 8f, _field.SectorRadius);
+                ? Accelerate(_body, input, _body.transform.up, gravity, 7.5f)
+                : Steer(_body, input * speed, gravity, 8f);
         }
 
         private Vector2 SampleHorizon()
@@ -157,32 +158,17 @@ namespace Undergrid.Expedition
         }
 
         internal static Vector2 Accelerate(Rigidbody2D body, Vector2 input, Vector2 forward, Vector2 gravity,
-            float thrust, float sectorRadius)
+            float thrust)
         {
             Vector2 heading = input.sqrMagnitude > 0.01f ? input.normalized :
                 body.linearVelocity.sqrMagnitude > 0.09f ? body.linearVelocity.normalized : forward;
             Vector2 acceleration = heading * thrust;
-            float radius = body.position.magnitude;
-            if (radius > 0.01f)
-            {
-                Vector2 outward = body.position / radius;
-                float velocity = Mathf.Max(0, Vector2.Dot(body.linearVelocity, outward));
-                float brakeDistance = velocity * velocity / Mathf.Max(0.1f, 2 * thrust);
-                if (radius + brakeDistance >= sectorRadius)
-                {
-                    float requested = Mathf.Max(0, Vector2.Dot(acceleration, outward));
-                    acceleration -= outward * (requested + (velocity > 0 ? thrust : 0));
-                }
-            }
             body.AddForce((acceleration + gravity) * body.mass);
             return acceleration;
         }
 
-        internal static Vector2 Steer(Rigidbody2D body, Vector2 desired, Vector2 gravity, float limit, float sectorRadius)
+        internal static Vector2 Steer(Rigidbody2D body, Vector2 desired, Vector2 gravity, float limit)
         {
-            if (body.position.magnitude > sectorRadius &&
-                Vector2.Dot(body.position, desired) > 0)
-                desired = Vector2.zero;
 
             // Тяга ограничена, чтобы удары и масса буксируемого тела влияли на разгон.
             Vector2 acceleration = Vector2.ClampMagnitude((desired - body.linearVelocity) * 3f, limit);

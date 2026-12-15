@@ -110,6 +110,21 @@ namespace Undergrid.Expedition
             _ore.Add(new LooseOre { View = view.transform, Body = body, Kind = kind, Count = count, ReadyAt = Time.time + PickupDelay });
         }
 
+        internal void WrapDrops(Vector2 observer, Vector2 shift, float edge)
+        {
+            foreach (LooseOre ore in _ore)
+            {
+                Vector2 current = ore.Body.position;
+                Vector2 next = SectorWrap.Nearest(current + shift, observer, edge);
+                if ((next - current).sqrMagnitude > 1f) SectorWrap.Move(ore.Body, next);
+            }
+            if (shift == Vector2.zero) return;
+            var particles = new ParticleSystem.Particle[_vapor.particleCount];
+            int count = _vapor.GetParticles(particles);
+            for (int i = 0; i < count; i++) particles[i].position += (Vector3)shift;
+            _vapor.SetParticles(particles, count);
+        }
+
         internal List<RunArchive.Drop> CaptureDrops()
         {
             var result = new List<RunArchive.Drop>(_ore.Count);
@@ -135,6 +150,11 @@ namespace Undergrid.Expedition
             "copper" => new Color(0.98f, 0.54f, 0.27f),
             "silver" => new Color(0.65f, 0.89f, 1f),
             "amethyst" => new Color(0.81f, 0.56f, 1f),
+            "coal" => new Color(0.40f, 0.44f, 0.52f),
+            "gold" => new Color(1f, 0.74f, 0.28f),
+            "platinum" => new Color(0.77f, 0.92f, 0.92f),
+            "crystal" => new Color(0.34f, 1f, 0.85f),
+            "iron" => new Color(0.68f, 0.60f, 0.52f),
             _ => SaleColor
         };
 

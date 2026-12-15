@@ -5,12 +5,13 @@ namespace Undergrid.Expedition
     /// <summary>Отвечает за покупку троса и однократное закрытие контракта на тяжёлый образец.</summary>
     public sealed class RecoveryContract
     {
-        public enum Gear { Magnet, Drill, Drive, Warehouse }
+        public enum Gear { Magnet, Drill, Drive, Warehouse, Cutter, Air, Battery, Armor }
         public int GearMask { get; private set; }
         public bool HasGear(Gear gear) => (GearMask & (1 << (int)gear)) != 0;
         public static int GearPrice(Gear gear) => gear switch
         {
-            Gear.Magnet => 24, Gear.Drill => 28, Gear.Drive => 36, Gear.Warehouse => 32, _ => 0
+            Gear.Magnet => 80, Gear.Drill => 115, Gear.Drive => 180, Gear.Warehouse => 150,
+            Gear.Cutter => 230, Gear.Air => 110, Gear.Battery => 100, Gear.Armor => 160, _ => 0
         };
 
         /// <summary>Покупает улучшение один раз и расширяет склад при установке модулей.</summary>

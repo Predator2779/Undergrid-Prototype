@@ -21,11 +21,7 @@ namespace Undergrid.Expedition
 
         private void Start()
         {
-            if (!RunArchive.ConsumeLaunch(out var saved))
-            {
-                _runMenu.ShowTitle();
-                return;
-            }
+            RunArchive.ConsumeLaunch(out var saved);
             if (saved != null) RestoreRun(saved);
             _field.SetSimulationOrigin(Pilot.position, _ship.position);
             _camera.transform.position = new Vector3(Pilot.position.x, Pilot.position.y, -10);
@@ -61,9 +57,12 @@ namespace Undergrid.Expedition
                 bodies = _field.CaptureBodies(), drops = _effects.CaptureDrops(), stacks = stacks,
                 credits = Cargo.Credits, charge = Cargo.Charge, oxygen = _oxygen, fuel = Fuel,
                 warehouseCapacity = Cargo.WarehouseSize, upgrades = Contract.GearMask,
+                journal = _journal, mined = _mined, sold = Cargo.UnitsSold, recovered = _recovered,
                 reinforced = Contract.Reinforced, completed = Contract.Completed, emergencyUsed = _emergencyUsed,
                 docked = _parking.AtStation, support = asteroid, tow = _field.IndexOf(Tow),
                 towAnchor = _cable.Anchor, towLength = _cable.Length,
+                hasStationPose = true, stationPosition = _port.Support.position, stationVelocity = _port.Support.linearVelocity,
+                hull = Hull,
                 mode = IsPiloting ? 0 : InsideCarrier ? 1 : InsideStation ? 3 : _climbing ? 4 : 2,
                 deckPosition = _climbing ? _ladderHeight : InsideStation ? _port.DeckX : _cabin.DeckPosition,
                 shipPosition = _ship.position, shipAngle = _ship.rotation, shipVelocity = _ship.linearVelocity,
@@ -75,13 +74,25 @@ namespace Undergrid.Expedition
         private void RestoreRun(RunArchive.Snapshot saved)
         {
             _field.RestoreBodies(saved.bodies, saved.version);
-            Cargo = new Sortie(_packSize, _holdSize, Mathf.Max(1, saved.warehouseCapacity));
-            Cargo.RestoreState(saved.credits, saved.charge, saved.mode is 0 or 1);
+            int warehouse = saved.version < 7 ? Mathf.Max(0, saved.warehouseCapacity - 80) + Sortie.ExpeditionWarehouse : saved.warehouseCapacity;
+            Cargo = new Sortie(_packSize, _holdSize, Mathf.Max(1, warehouse));
+            _journal = saved.journal;
+            _mined = saved.mined;
+            _recovered = saved.recovered;
+            Cargo.RestoreState(saved.credits, saved.charge, saved.mode is 0 or 1, saved.sold);
             foreach (RunArchive.Stack stack in saved.stacks)
                 Cargo.RestoreStack((Sortie.Place)stack.place, new CargoKind(stack.id, stack.name, stack.value), stack.count);
             Contract.Restore(saved.reinforced, saved.completed, saved.upgrades);
             _emergencyUsed = saved.emergencyUsed;
             Fuel = saved.fuel;
+            Hull = saved.version >= 7 ? Mathf.Clamp(saved.hull, 0, 100) : 100;
+            _shipLost = Hull <= 0;
+            if (saved.hasStationPose)
+            {
+                _port.Support.position = saved.stationPosition;
+                _port.Support.transform.position = saved.stationPosition;
+                _port.Support.linearVelocity = saved.stationVelocity;
+            }
             _oxygen = saved.oxygen;
             _shipSprite.flipX = saved.shipFlip;
             _parking.Lift(false);

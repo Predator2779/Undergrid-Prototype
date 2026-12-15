@@ -248,6 +248,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 6a1a41b29dff3764d99f524d15a591bb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  _beamShader: {fileID: 4800000, guid: 8034c16e69324184a1a1d66bc646ddc4, type: 3}
   _starTile: {fileID: 1872196549}
   _skyShader: {fileID: 4800000, guid: c387ab579f204526812df54d40a960e5, type: 3}
   _ambient: {fileID: 8300000, guid: 2280311a20ac70c45861d21d0c741dad, type: 3}
@@ -257,8 +258,8 @@ MonoBehaviour:
   _station: {fileID: 218346065}
   _camera: {fileID: 2116345062}
   _field: {fileID: 1548414836}
-  _packSize: 4
-  _holdSize: 12
+  _packSize: 10
+  _holdSize: 50
   _reach: 2.2
   _shipSpeed: 5
   _minerSpeed: 3.8
@@ -468,9 +469,13 @@ MonoBehaviour:
   _ore: {fileID: 11400000, guid: fb45d2eeee95acf428c322b2d79df37a, type: 2}
   _radius: 59
   _hexScale: 0.18
+  _coal: {fileID: 11400000, guid: 69e46610adc1ed746b5f557b4c2818f5, type: 2}
+  _gold: {fileID: 11400000, guid: 5f97d25b594b74044bb7160e963459f3, type: 2}
+  _platinum: {fileID: 11400000, guid: 0fabb689618fa4949883b00ab3de9469, type: 2}
+  _crystal: {fileID: 11400000, guid: e0f29d483cb82424caf173e40df04e8c, type: 2}
   _backingGap: 25
   _stonePrice: 1
-  _extraAsteroids: 260
+  _extraAsteroids: 380
   _silver: {fileID: 11400000, guid: 83a321ac01334c42a9be1e9bbc9f1e4b, type: 2}
   _amethyst: {fileID: 11400000, guid: cabb7c705ddd46f58cbf12ca5c5bdb47, type: 2}
   _iron: {fileID: 11400000, guid: 69666d70160649f48a48889caf7d73a2, type: 2}

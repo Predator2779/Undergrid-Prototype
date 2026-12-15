@@ -14,6 +14,8 @@ Shader "Undergrid/Sector Sky"
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
+            float4 _SectorPhase;
+
             struct Attributes { float3 position : POSITION; };
             struct Varyings { float4 position : SV_POSITION; float2 sky : TEXCOORD0; };
 
@@ -22,7 +24,7 @@ Shader "Undergrid/Sector Sky"
                 Varyings output;
                 float3 world = TransformObjectToWorld(input.position);
                 output.position = TransformWorldToHClip(world);
-                output.sky = world.xy - _WorldSpaceCameraPos.xy * 0.79;
+                output.sky = world.xy - _WorldSpaceCameraPos.xy * 0.79 + _SectorPhase.xy;
                 return output;
             }
 
@@ -50,13 +52,16 @@ Shader "Undergrid/Sector Sky"
                 float distanceToStar = length(frac(coord) - star);
                 float antialias = max(fwidth(coord.x), fwidth(coord.y)) * 0.85;
                 half visible = 1 - smoothstep(size, size + antialias, distanceToStar);
-                return visible * step(density, seed) * (0.25 + 0.75 * seed);
+                half flicker = 0.92 + 0.08 * sin(_Time.y * (0.75 + seed * 1.7) + seed * 51.0);
+                return visible * step(density, seed) * (0.25 + 0.75 * seed) * flicker;
             }
 
             half4 Frag(Varyings input) : SV_Target
             {
                 float2 p = input.sky;
-                half cloud = smoothstep(0.30, 0.87, Noise(p * 0.011) * 0.76 + Noise(p * 0.029) * 0.24);
+                float2 mist = p + _Time.y * float2(0.026, -0.013);
+                p += _Time.y * float2(-0.034, 0.012);
+                half cloud = smoothstep(0.30, 0.87, Noise(mist * 0.011) * 0.76 + Noise(mist * 0.029) * 0.24);
                 half3 dusk = half3(0.0040, 0.0085, 0.020);
                 half3 nebula = half3(0.012, 0.014, 0.043) * cloud;
                 half faint = Stars(p * 0.75, 0.65, 0.017);

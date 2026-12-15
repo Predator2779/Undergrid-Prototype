@@ -352,6 +352,7 @@ namespace Undergrid.Expedition
                 }, active, labelVisible: false, tab: true);
                 Text(tab, new Rect(0.075f, 0.52f, 0.85f, 0.40f), Places[i], 17,
                     active ? Primary : TextColor, bold: true);
+                if (i == (int)Sortie.Place.Hold && !active) continue;
                 Text(tab, new Rect(0.075f, 0.20f, 0.85f, 0.30f), $"{counts[i]} / {limits[i]} ед.", 14, Secondary);
                 Box(tab, "Ёмкость", new Rect(0.077f, 0.13f, 0.846f, 0.045f), Ink, false);
                 float fraction = (float)counts[i] / limits[i];
@@ -402,9 +403,13 @@ namespace Undergrid.Expedition
             GearRow(panel, 0, "Усиленный трос", $"Грузоподъёмность  {_baseCapacity:0.#} → {_reinforcedCapacity:0.#} т",
                 _contract.UpgradePrice, _contract.Reinforced, () => _contract.TryBuyReinforcement(_cargo));
             GearRow(panel, 1, "Магнит ранца", "Радиус подбора ×1,65", RecoveryContract.Gear.Magnet);
-            GearRow(panel, 2, "Усиленный бур", "Скорость добычи +40%", RecoveryContract.Gear.Drill);
+            GearRow(panel, 2, "Горный бур", "2 · Быстро проходит твёрдую руду", RecoveryContract.Gear.Drill);
             GearRow(panel, 3, "Маневровые двигатели", "Разгон перевозчика +35%", RecoveryContract.Gear.Drive);
             GearRow(panel, 4, "Модуль склада", "+40 ед. хранения и увеличенная зона переработки", RecoveryContract.Gear.Warehouse);
+            GearRow(panel, 5, "Импульсный резак", "3 · Срезает до трёх соседних блоков", RecoveryContract.Gear.Cutter);
+            GearRow(panel, 6, "Запас кислорода", "На 65% больше времени вне станции", RecoveryContract.Gear.Air);
+            GearRow(panel, 7, "Аккумулятор ранца", "Расход заряда на 40% ниже", RecoveryContract.Gear.Battery);
+            GearRow(panel, 8, "Бронеплиты", "Урон от столкновений на 30% ниже", RecoveryContract.Gear.Armor);
         }
 
         private void GearRow(RectTransform parent, int row, string name, string detail, RecoveryContract.Gear gear) =>
@@ -414,10 +419,10 @@ namespace Undergrid.Expedition
         private void GearRow(RectTransform parent, int row, string name, string detail, int price, bool installed,
             System.Func<bool> purchase)
         {
-            float y = 0.79f - 0.185f * row;
-            var strip = Box(parent, name, new Rect(0.027f, y, 0.946f, 0.17f), Border);
-            Text(strip, new Rect(0.03f, 0.41f, 0.62f, 0.56f), name, 23, TextColor, bold: true);
-            Text(strip, new Rect(0.03f, 0.04f, 0.64f, 0.44f), detail, 17, Secondary);
+            float y = 0.89f - 0.106f * row;
+            var strip = Box(parent, name, new Rect(0.027f, y, 0.946f, 0.10f), Border);
+            Text(strip, new Rect(0.03f, 0.41f, 0.62f, 0.56f), name, 19, TextColor, bold: true);
+            Text(strip, new Rect(0.03f, 0.04f, 0.64f, 0.44f), detail, 15, Secondary);
             if (installed || _cargo.Credits < price)
                 Text(strip, new Rect(0.68f, 0.12f, 0.29f, 0.76f),
                     installed ? "Установлено" : $"{price} кр. · не хватает", 17, Secondary, TextAnchor.MiddleCenter);

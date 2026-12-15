@@ -2,81 +2,123 @@ using UnityEngine;
 
 namespace Undergrid.Expedition
 {
-    /// <summary>Показывает параметры рейса, цели компаса и подсказки у прицела.</summary>
+    /// <summary>Показывает параметры скафандра и корабля, задания и навигационные метки у краёв экрана.</summary>
     [RequireComponent(typeof(FirstFlight))]
     public sealed class FlightHud : MonoBehaviour
     {
         private FirstFlight _flight;
-        private GUIStyle _body;
-        private GUIStyle _title;
-        private GUIStyle _center;
-        private GUIStyle _small;
-        private static readonly Color Panel = new(0.035f, 0.057f, 0.09f, 0.91f);
-        private static readonly Color Aqua = new(0.43f, 0.94f, 0.79f);
-        private static readonly Color Ice = new(0.48f, 0.76f, 0.99f);
-        private static readonly Color Amber = new(1f, 0.73f, 0.41f);
+        private GUIStyle _body, _large, _center, _small, _right;
+        private Rect _lastBeacon;
+        private static readonly Color Ink = new(0.026f, 0.045f, 0.071f, 0.91f);
+        private static readonly Color Mint = new(0.48f, 0.95f, 0.82f);
+        private static readonly Color Ice = new(0.49f, 0.79f, 1f);
+        private static readonly Color Amber = new(1f, 0.74f, 0.47f);
         private static readonly Color Dim = new(0.69f, 0.76f, 0.85f);
-        private static readonly Color Track = new(0.24f, 0.30f, 0.39f, 0.8f);
+        private static readonly Color Track = new(0.19f, 0.26f, 0.34f, 0.95f);
 
         private void Awake() => _flight = GetComponent<FirstFlight>();
 
         private void OnGUI()
         {
-            if (_flight.MenuOpen) return;
-            if (_flight.Port.IsOpen || Event.current.type != EventType.Repaint) return;
-            _body ??= new GUIStyle(GUI.skin.label) { fontSize = 15, alignment = TextAnchor.MiddleLeft };
-            _title ??= new GUIStyle(_body) { fontSize = 19, fontStyle = FontStyle.Bold };
-            _center ??= new GUIStyle(_body) { fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            if (_flight.MenuOpen || _flight.Port.IsOpen || Event.current.type != EventType.Repaint) return;
+            _body ??= new GUIStyle(GUI.skin.label) { fontSize = 14, alignment = TextAnchor.MiddleLeft };
+            _large ??= new GUIStyle(_body) { fontSize = 24, fontStyle = FontStyle.Bold };
+            _center ??= new GUIStyle(_body) { alignment = TextAnchor.MiddleCenter };
             _small ??= new GUIStyle(_body) { fontSize = 12 };
-            Matrix4x4 original = GUI.matrix;
-            Color previous = GUI.color;
+            _right ??= new GUIStyle(_small) { alignment = TextAnchor.MiddleRight };
+
+            Matrix4x4 matrix = GUI.matrix;
+            Color color = GUI.color;
             float scale = Mathf.Min(Screen.width / 1024f, Screen.height / 576f);
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
             float width = Screen.width / scale;
             float height = Screen.height / scale;
             Sortie cargo = _flight.Cargo;
 
-            Card(new Rect(18, 18, 236, 84), Aqua);
-            Text(new Rect(31, 26, 201, 26), _flight.InsideStation ? "СТАНЦИЯ" : _flight.InsideCarrier ? "ПАЛУБА" : cargo.OnBoard ? "ПЕРЕВОЗЧИК" : "СТАРАТЕЛЬ", Color.white, _title);
-            Text(new Rect(31, 54, 220, 22), $"Трюм {cargo.HoldCount}/{cargo.HoldSize}     Ранец {cargo.PackCount}/{cargo.PackSize}", Dim, _body);
-            Text(new Rect(31, 77, 220, 19), $"{cargo.Credits} кр.     Груз {cargo.CargoValue} кр.", Amber, _small);
-
-            Card(new Rect(width - 254, 18, 236, 84), Ice);
-            Bar(width - 240, 26, _flight.HasAir ? "Кислород   ∞" : $"Кислород   {_flight.Oxygen:0}%",
-                _flight.Oxygen, _flight.Oxygen <= 22 ? Amber : Ice);
-            Bar(width - 240, 59, cargo.OnBoard ? $"Топливо   {_flight.Fuel:0}%" : $"Заряд   {cargo.Charge:0}%",
-                cargo.OnBoard ? _flight.Fuel : cargo.Charge, Aqua);
-
+            DrawWallet(cargo);
+            DrawTelemetry(cargo, width);
+            DrawJobs();
+            _lastBeacon = default;
+            var bounds = Rect.MinMaxRect(78, 123, width - 78, height - 79);
+            EdgeBeacon(_flight.StationBeacon, "Станция", Mint, bounds, width, height);
+            if (_flight.CarrierBeacon is Vector2 carrier) EdgeBeacon(carrier, "Корабль", Ice, bounds, width, height);
+            if (_flight.RecoveryBeacon is Vector2 recovery) EdgeBeacon(recovery, "Приёмка", Amber, bounds, width, height);
+            else if (_flight.Contract.Reinforced && _flight.SampleBeacon is Vector2 sample)
+                EdgeBeacon(sample, "К-17", Amber, bounds, width, height);
             if (_flight.InsideCarrier) DrawCarrierLabels(width, height, scale);
-            else DrawCompass(width - 89, 180);
-            Card(new Rect(18, 110, 388, 32), Aqua);
-            Text(new Rect(30, 111, 369, 29), _flight.ContractObjective, Aqua, _small);
-            string hint = _flight.Notice ?? _flight.NearbyAction;
-            if (hint != null)
-            {
-                Card(new Rect(width / 2 - 235, height - 65, 470, 43), Amber);
-                Text(new Rect(width / 2 - 229, height - 61, 458, 34), hint, Color.white, _center);
-            }
-            if (_flight.PickupLabel != null)
-            {
-                Card(new Rect(width / 2 - 128, height - 114, 256, 34), Aqua);
-                Text(new Rect(width / 2 - 123, height - 111, 246, 27), _flight.PickupLabel, Aqua, _center);
-            }
+            DrawPrompt(width, height);
+            DrawPointer(cargo, width, height, scale);
 
+            GUI.matrix = matrix;
+            GUI.color = color;
+        }
+
+        private void DrawWallet(Sortie cargo)
+        {
+            Fill(new Rect(18, 18, 179, 54), Ink);
+            Text(new Rect(31, 21, 147, 15), "КРЕДИТЫ", Dim, _small);
+            Text(new Rect(31, 34, 148, 32), cargo.Credits.ToString("N0"), Mint, _large);
+            if (cargo.OnBoard) return;
+            int load = Mathf.RoundToInt(cargo.PackCount * 100f / cargo.PackSize);
+            Fill(new Rect(18, 73, 179, 27), Ink);
+            Text(new Rect(31, 75, 120, 21), "Ранец", Dim, _small);
+            Text(new Rect(118, 75, 65, 21), $"{load}%", load >= 100 ? Amber : Color.white, _right);
+        }
+
+        private void DrawTelemetry(Sortie cargo, float width)
+        {
+            float x = width - 224;
+            Fill(new Rect(x, 18, 206, cargo.OnBoard ? 103 : 76), Ink);
+            Bar(x + 13, 25, "Кислород", _flight.HasAir ? 100 : _flight.Oxygen, Ice, _flight.HasAir);
+            Bar(x + 13, 52, cargo.OnBoard ? "Топливо" : "Энергия", cargo.OnBoard ? _flight.Fuel : cargo.Charge, Mint);
+            if (cargo.OnBoard) Bar(x + 13, 79, "Корпус", _flight.Hull, Ice);
+        }
+
+        private void DrawJobs()
+        {
+            int y = 110;
+            Fill(new Rect(18, y, 246, 26), Ink);
+            Fill(new Rect(18, y, 2, 26), Mint);
+            Text(new Rect(31, y + 1, 180, 22), "ЗАДАНИЯ", Color.white, _small);
+            Text(new Rect(207, y + 1, 44, 22), "J", Mint, _right);
+            y += 27;
+            foreach (string job in _flight.HudObjectives())
+            {
+                Fill(new Rect(18, y, 246, 23), Ink);
+                Fill(new Rect(31, y + 10, 4, 4), Mint);
+                Text(new Rect(42, y, 208, 21), job, Dim, _small);
+                y += 24;
+            }
+        }
+
+        private void DrawPrompt(float width, float height)
+        {
+            string hint = _flight.NearbyAction;
+            if (hint != null) Prompt(hint, width, height - 44, Dim, true);
+            if (_flight.Notice != null) Prompt(_flight.Notice, width, height - 75, Amber, true);
+            if (_flight.PickupLabel != null) Prompt(_flight.PickupLabel, width, height - 53, Mint, false);
+        }
+
+        private void Prompt(string label, float width, float y, Color tint, bool right)
+        {
+            float size = Mathf.Clamp(_small.CalcSize(new GUIContent(label)).x + 25f, 86, width - 40);
+            float x = right ? width - size - 18 : (width - size) * 0.5f;
+            Fill(new Rect(x, y, size, 24), Ink);
+            Fill(new Rect(x, y, 2, 24), tint);
+            Text(new Rect(x + 10, y, size - 19, 23), label, tint, _small);
+        }
+
+        private void DrawPointer(Sortie cargo, float width, float height, float scale)
+        {
             Vector2 pointer = new(Input.mousePosition.x / scale, height - Input.mousePosition.y / scale);
             if (!cargo.OnBoard && !_flight.InsideStation && !_flight.Climbing) Reticle(pointer);
-            if (_flight.HoverLabel != null)
-            {
-                float labelWidth = Mathf.Clamp(_body.CalcSize(new GUIContent(_flight.HoverLabel)).x + 25, 82, 260);
-                float x = pointer.x + labelWidth + 23 <= width ? pointer.x + 16 : pointer.x - labelWidth - 16;
-                x = Mathf.Clamp(x, 8, width - labelWidth - 8);
-                float y = Mathf.Clamp(pointer.y + 14, 8, height - 32);
-                Card(new Rect(x, y, labelWidth, 25), Aqua);
-                Text(new Rect(x + 9, y + 1, labelWidth - 15, 23), _flight.HoverLabel, Color.white, _body);
-            }
-
-            GUI.matrix = original;
-            GUI.color = previous;
+            if (_flight.HoverLabel == null) return;
+            float size = Mathf.Clamp(_body.CalcSize(new GUIContent(_flight.HoverLabel)).x + 25, 82, 260);
+            float x = pointer.x + size + 23 <= width ? pointer.x + 16 : pointer.x - size - 16;
+            x = Mathf.Clamp(x, 8, width - size - 8);
+            float y = Mathf.Clamp(pointer.y + 14, 8, height - 32);
+            Fill(new Rect(x, y, size, 25), Ink);
+            Text(new Rect(x + 9, y + 1, size - 15, 23), _flight.HoverLabel, Color.white, _body);
         }
 
         private void DrawCarrierLabels(float width, float height, float scale)
@@ -92,79 +134,61 @@ namespace Undergrid.Expedition
             Vector3 marker = _flight.CarrierMarker(spot);
             float x = Mathf.Clamp(marker.x / scale - 53, 12, width - 118);
             float y = Mathf.Clamp(height - marker.y / scale - 30, 106, height - 90);
-            Card(new Rect(x, y, 106, 23), Ice);
+            Fill(new Rect(x, y, 106, 23), Ink);
             Text(new Rect(x + 4, y, 98, 23), label, Dim, _center);
         }
 
-        private void Bar(float x, float y, string name, float percentage, Color color)
+        private void Bar(float x, float y, string name, float percentage, Color tint, bool infinite = false)
         {
-            Text(new Rect(x, y, 205, 19), name, Dim, _small);
-            Fill(new Rect(x, y + 21, 208, 4), Track);
-            Fill(new Rect(x, y + 21, 208 * Mathf.Clamp01(percentage / 100), 4), color);
+            if (percentage <= 25) tint = Amber;
+            Text(new Rect(x, y, 120, 18), name, Dim, _small);
+            Text(new Rect(x + 127, y, 53, 18), infinite ? "∞" : $"{percentage:0}%", tint, _right);
+            Fill(new Rect(x, y + 19, 180, 3), Track);
+            Fill(new Rect(x, y + 19, 180 * Mathf.Clamp01(percentage / 100), 3), tint);
         }
 
-        private void DrawCompass(float x, float y)
+        private void EdgeBeacon(Vector2 world, string name, Color tint, Rect bounds, float width, float height)
         {
-            const float radius = 43;
-            Card(new Rect(x - 64, y - 64, 128, 132), Aqua);
-            for (int i = 0; i < 16; i++)
-            {
-                float angle = i * Mathf.PI * 2 / 16;
-                Vector2 mark = new(x + radius * Mathf.Cos(angle), y + radius * Mathf.Sin(angle));
-                float size = i % 4 == 0 ? 3 : 2;
-                Fill(new Rect(mark.x - size / 2, mark.y - size / 2, size, size), Track);
-            }
-            Fill(new Rect(x - 2, y - 2, 4, 4), Dim);
-            Vector2 station = _flight.StationOffset;
-            Mark(x, y, radius - 5, station, "С", Aqua);
-            if (_flight.Cargo.OnBoard)
-            {
-                if (!_flight.Contract.Reinforced || _flight.Contract.Completed)
-                    Mark(x, y, radius - 10, _flight.RockOffset, "А", Amber);
-                if (_flight.SampleOffset is Vector2 sample)
-                    Mark(x, y, radius - 16, sample, "К", Color.white);
-                if (_flight.RecoveryOffset is Vector2 recovery)
-                    Mark(x, y, radius - 10, recovery, "П", Amber);
-            }
-            else if (_flight.Docked)
-                Mark(x, y, radius - 10, _flight.DockOffset, "Т", Amber);
-            else
-                Mark(x, y, radius - 10, _flight.LocalDestination, "К", Amber);
-            string label = _flight.Docked ? "Платформа" : $"Станция {station.magnitude:0.0} м";
-            Text(new Rect(x - 62, y + 46, 124, 21), label, Aqua, _center);
-        }
-
-        private void Mark(float x, float y, float radius, Vector2 direction, string label, Color color)
-        {
-            if (direction.sqrMagnitude < 0.5f) return;
-            direction = direction.normalized;
-            Text(new Rect(x + direction.x * radius - 12, y - direction.y * radius - 12, 24, 24), label, color, _center);
+            Vector3 view = _flight.BeaconViewport(world);
+            if (view.x > 0.04f && view.x < 0.96f && view.y > 0.06f && view.y < 0.94f) return;
+            var origin = new Vector2(width * 0.5f, height * 0.5f);
+            Vector2 ray = new Vector2(view.x * width, (1 - view.y) * height) - origin;
+            float x = ray.x >= 0 ? bounds.xMax - origin.x : origin.x - bounds.xMin;
+            float y = ray.y >= 0 ? bounds.yMax - origin.y : origin.y - bounds.yMin;
+            Vector2 point = origin + ray * Mathf.Min(x / Mathf.Max(0.001f, Mathf.Abs(ray.x)),
+                y / Mathf.Max(0.001f, Mathf.Abs(ray.y)));
+            var marker = new Rect(point.x - 59, point.y - 12, 118, 25);
+            if (_lastBeacon.Overlaps(marker))
+                marker.y += marker.y + 31 < bounds.yMax ? 28 : -28;
+            _lastBeacon = marker;
+            Fill(marker, Ink);
+            var arrow = new Vector2(marker.x + 12, marker.center.y);
+            Matrix4x4 matrix = GUI.matrix;
+            GUIUtility.RotateAroundPivot(Mathf.Atan2(ray.y, ray.x) * Mathf.Rad2Deg, arrow);
+            Text(new Rect(arrow.x - 8, arrow.y - 11, 16, 22), "›", tint, _center);
+            GUI.matrix = matrix;
+            int distance = Mathf.RoundToInt(Vector2.Distance(world, _flight.Pilot.position));
+            Text(new Rect(marker.x + 24, marker.y, 92, 24), $"{name} {distance} м", tint, _small);
         }
 
         private static void Reticle(Vector2 p)
         {
-            Fill(new Rect(p.x - 12, p.y - 0.55f, 8, 1.1f), Aqua);
-            Fill(new Rect(p.x + 4, p.y - 0.55f, 8, 1.1f), Aqua);
-            Fill(new Rect(p.x - 0.55f, p.y - 12, 1.1f, 8), Aqua);
-            Fill(new Rect(p.x - 0.55f, p.y + 4, 1.1f, 8), Aqua);
+            Fill(new Rect(p.x - 12, p.y - 0.55f, 8, 1.1f), Mint);
+            Fill(new Rect(p.x + 4, p.y - 0.55f, 8, 1.1f), Mint);
+            Fill(new Rect(p.x - 0.55f, p.y - 12, 1.1f, 8), Mint);
+            Fill(new Rect(p.x - 0.55f, p.y + 4, 1.1f, 8), Mint);
             Fill(new Rect(p.x - 1, p.y - 1, 2, 2), Color.white);
         }
 
-        private static void Card(Rect rect, Color accent)
+        private static void Fill(Rect area, Color tint)
         {
-            Fill(rect, Panel);
-            Fill(new Rect(rect.x, rect.y, 3, rect.height), accent);
-        }
-
-        private static void Fill(Rect area, Color color)
-        {
-            GUI.color = color;
+            GUI.color = tint;
             GUI.DrawTexture(area, Texture2D.whiteTexture);
         }
 
-        private static void Text(Rect area, string value, Color color, GUIStyle style)
+        private static void Text(Rect area, string value, Color tint, GUIStyle style)
         {
-            GUI.color = color;
+            GUI.color = tint;
             GUI.Label(area, value, style);
         }
     }

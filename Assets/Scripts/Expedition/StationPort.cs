@@ -8,6 +8,9 @@ namespace Undergrid.Expedition
         private readonly Transform _root;
         private readonly Sprite _panel;
         private readonly SpriteRenderer _dockLight;
+        private readonly SpriteRenderer[] _landingLights = new SpriteRenderer[10];
+        private SpriteRenderer _beacon;
+        internal Collider2D Platform { get; }
         private static readonly Color IdleLight = new(0.25f, 0.65f, 0.73f);
         private const float PadWidth = 12f;
         private const float PadHeight = 0.44f;
@@ -53,14 +56,25 @@ namespace Undergrid.Expedition
             var ground = new GameObject("Опора платформы") { layer = supportLayer };
             ground.transform.SetParent(_root, false);
             ground.transform.localPosition = new Vector2(0, SurfaceY - PadHeight * 0.5f);
-            Support = ground.AddComponent<Rigidbody2D>();
-            Support.bodyType = RigidbodyType2D.Static;
-            ground.AddComponent<BoxCollider2D>().size = new Vector2(PadWidth, PadHeight);
+            Support = _root.gameObject.AddComponent<Rigidbody2D>();
+            Support.mass = 480f;
+            Support.gravityScale = 0f;
+            Support.linearDamping = 0.45f;
+            Support.constraints = RigidbodyConstraints2D.FreezeRotation;
+            Support.interpolation = RigidbodyInterpolation2D.Interpolate;
+            var platform = ground.AddComponent<BoxCollider2D>();
+            platform.size = new Vector2(PadWidth, PadHeight);
+            Platform = platform;
             _dockLight = Renderer("Посадочные огни", new Vector2(1.7f, SurfaceY + 0.025f),
                 new Vector2(3.2f, 0.055f), IdleLight, 2);
-            for (int i = 0; i < 10; i++)
-                Renderer("Разметка настила", new Vector2(-5.4f + 1.2f * i, SurfaceY - 0.12f),
+            for (int i = 0; i < _landingLights.Length; i++)
+            {
+                float x = -5.4f + 1.2f * i;
+                Renderer("Разметка настила", new Vector2(x, SurfaceY - 0.12f),
                     new Vector2(0.52f, 0.028f), new Color(0.55f, 0.40f, 0.23f), 2);
+                _landingLights[i] = Renderer("Посадочный огонь", new Vector2(x, SurfaceY + 0.045f),
+                    new Vector2(0.17f, 0.09f), IdleLight, 3);
+            }
 
             Renderer("Здание склада", new Vector2(TerminalX, SurfaceY + 0.68f),
                 new Vector2(2.15f, 1.36f), new Color(0.21f, 0.32f, 0.43f), 0);
@@ -195,8 +209,8 @@ namespace Undergrid.Expedition
                     new Vector2(0.57f, 0.054f), rung, 2, mast);
             Renderer("Верхняя площадка", new Vector2(AntennaX, top + 0.04f),
                 new Vector2(1.48f, 0.16f), steel, 2, mast);
-            Renderer("Маяк антенны", new Vector2(AntennaX, top + 0.63f),
-                new Vector2(0.10f, 0.37f), FlightEffects.ScanColor, 3, mast);
+            _beacon = Renderer("Маяк антенны", new Vector2(AntennaX, top + 0.63f),
+                new Vector2(0.26f, 0.37f), new Color(1f, 0.34f, 0.26f), 3, mast);
             Renderer("Поперечина панелей", new Vector2(AntennaX, top - 1.68f),
                 new Vector2(7.7f, 0.14f), steel, 1, mast);
             for (int side = -1; side <= 1; side += 2)
@@ -241,8 +255,18 @@ namespace Undergrid.Expedition
             return group;
         }
 
-        internal void UpdateLight(bool ready, bool landed) =>
-            _dockLight.color = ready || landed ? new Color(0.49f, 0.96f, 0.62f) : IdleLight;
+        internal void UpdateLight(bool ready, bool landed)
+        {
+            Color live = ready || landed ? new Color(0.49f, 0.96f, 0.62f) : IdleLight;
+            _dockLight.color = live;
+            for (int i = 0; i < _landingLights.Length; i++)
+            {
+                float pulse = 0.42f + 0.58f * (0.5f + 0.5f * Mathf.Sin(Time.time * 2.4f - i * 0.74f));
+                _landingLights[i].color = Color.Lerp(Color.black, live, landed ? 1f : pulse);
+            }
+            float blink = Mathf.Pow(0.5f + 0.5f * Mathf.Sin(Time.time * 3.2f), 6f);
+            _beacon.color = Color.Lerp(new Color(0.38f, 0.10f, 0.12f), new Color(1f, 0.48f, 0.35f), blink);
+        }
 
         internal void Release()
         {

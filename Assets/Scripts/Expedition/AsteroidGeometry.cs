@@ -174,11 +174,19 @@ namespace Undergrid.Expedition
             }
 
             System.Predicate<(int q, int r)> isSolid = slots.ContainsKey;
-            System.Predicate<(int q, int r)> wasExcavated = excavated.Contains;
+            System.Predicate<(int q, int r)> isVoid = key => excavated.Contains(key) || body.Caves.Contains(key);
             // Задняя стенка существует только там, где сохранились оба края этого фрагмента.
             foreach (var key in excavated)
             {
-                if (!HexConnectivity.SupportsBacking(key, isSolid, wasExcavated, backingGap)) continue;
+                if (!HexConnectivity.SupportsBacking(key, isSolid, isVoid, backingGap)) continue;
+                AddFace(HexLayout.KeyCenter(key), layout.Center(key), layout.Scale, new Color32(0, 0, 0, 255),
+                    new Vector4(0, 0, 1, 0.5f));
+            }
+
+            foreach (var key in body.Caves)
+            {
+                if (slots.ContainsKey(key) || excavated.Contains(key) ||
+                    !HexConnectivity.SupportsBacking(key, isSolid, isVoid, backingGap)) continue;
                 AddFace(HexLayout.KeyCenter(key), layout.Center(key), layout.Scale, new Color32(0, 0, 0, 255),
                     new Vector4(0, 0, 1, 0.5f));
             }

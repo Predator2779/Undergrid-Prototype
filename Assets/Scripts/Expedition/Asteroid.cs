@@ -15,6 +15,7 @@ namespace Undergrid.Expedition
         internal readonly Dictionary<(int q, int r), RockCell> Cells = new();
         internal readonly Dictionary<(int q, int r), RockCell> Slots = new();
         internal readonly HashSet<(int q, int r)> Excavated = new();
+        internal readonly HashSet<(int q, int r)> Caves = new();
         internal AsteroidSurvey Survey { get; set; }
         internal AsteroidGeometry Geometry { get; set; }
         internal HexLayout Layout { get; set; }
@@ -155,16 +156,5 @@ namespace Undergrid.Expedition
             SetMass();
         }
 
-        internal void KeepInSector(float limit)
-        {
-            Vector2 center = Body.worldCenterOfMass;
-            float excess = center.magnitude + Radius - limit;
-            if (excess <= 0) return;
-
-            Vector2 normal = center.normalized;
-            float outward = Vector2.Dot(Body.linearVelocity, normal);
-            if (outward > 0) Body.linearVelocity -= normal * (1.5f * outward);
-            Body.AddForce(-normal * (excess * Body.mass));
-        }
     }
 }

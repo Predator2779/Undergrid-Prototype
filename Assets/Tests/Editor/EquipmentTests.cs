@@ -10,9 +10,10 @@ namespace Undergrid.Tests
         {
             var cargo = new Sortie(4, 12, 8);
             var contract = new RecoveryContract(18, 80);
-            var ore = new CargoKind("silver", "Серебро", 16);
-            cargo.RestoreStack(Sortie.Place.Warehouse, ore, 3);
-            cargo.Sell(Sortie.Place.Warehouse, ore, 3);
+            int price = RecoveryContract.GearPrice(RecoveryContract.Gear.Warehouse);
+            var ore = new CargoKind("silver", "Серебро", price + 16);
+            cargo.RestoreStack(Sortie.Place.Warehouse, ore, 1);
+            cargo.Sell(Sortie.Place.Warehouse, ore, 1);
 
             Assert.IsTrue(contract.TryBuyGear(cargo, RecoveryContract.Gear.Warehouse));
             Assert.IsTrue(contract.HasGear(RecoveryContract.Gear.Warehouse));
@@ -22,6 +23,26 @@ namespace Undergrid.Tests
             Assert.IsFalse(contract.TryBuyGear(cargo, RecoveryContract.Gear.Magnet));
             Assert.AreEqual(48, cargo.WarehouseSize);
             Assert.AreEqual(16, cargo.Credits);
+        }
+
+        [Test]
+        public void ShipLossClearsOnlyFlightCargoAndPreservesSalesProgress()
+        {
+            var cargo = new Sortie(10, 50, 160);
+            var ore = new CargoKind("gold", "Золото", 20);
+            cargo.RestoreStack(Sortie.Place.Pack, ore, 10);
+            cargo.RestoreStack(Sortie.Place.Hold, ore, 50);
+            cargo.RestoreStack(Sortie.Place.Warehouse, ore, 8);
+            Assert.AreEqual(0, cargo.Sell(Sortie.Place.Warehouse, ore, 9));
+            Assert.AreEqual(40, cargo.Sell(Sortie.Place.Warehouse, ore, 2));
+
+            cargo.LoseFlightCargo();
+
+            Assert.AreEqual(0, cargo.PackCount);
+            Assert.AreEqual(0, cargo.HoldCount);
+            Assert.AreEqual(6, cargo.WarehouseCount);
+            Assert.AreEqual(40, cargo.Credits);
+            Assert.AreEqual(2, cargo.UnitsSold);
         }
 
         [Test]

@@ -5,10 +5,10 @@ using UnityEngine.UI;
 
 namespace Undergrid.Expedition
 {
-    /// <summary>Показывает главное меню, генератор мира и паузу в сцене рейса.</summary>
+    /// <summary>Показывает страницы стартового экрана или меню паузы на Canvas.</summary>
     internal sealed class RunMenu
     {
-        private enum Page { Title, World, Pause, Audio }
+        private enum Page { Title, World, Pause, Audio, Journal }
         private static readonly Color Ink = new(0.048f, 0.076f, 0.11f, 0.99f);
         private static readonly Color Muted = new(0.15f, 0.23f, 0.30f);
         private static readonly Color Accent = new(0.42f, 0.94f, 0.78f);
@@ -20,6 +20,8 @@ namespace Undergrid.Expedition
         private readonly RectTransform _panel;
         private readonly Font _font;
         private readonly Func<bool> _save;
+        private readonly bool _titleScene;
+        private RunArchive.WorldOptions _draft = new();
         private GameObject _entries;
         private Page _page;
         private Page _previous;
@@ -27,11 +29,13 @@ namespace Undergrid.Expedition
         private bool _confirmRestart;
         private string _message;
         private RunArchive.WorldOptions _pendingWorld;
+        private Func<string[]> _journal;
         internal bool IsOpen => _canvas && _canvas.activeSelf;
 
-        internal RunMenu(Transform root, Func<bool> save)
+        internal RunMenu(Transform root, Func<bool> save, Sprite panorama = null, Sprite carrier = null)
         {
             _save = save;
+            _titleScene = save == null;
             _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             if (!UnityEngine.Object.FindFirstObjectByType<EventSystem>(FindObjectsInactive.Include))
             {
@@ -55,11 +59,23 @@ namespace Undergrid.Expedition
             backdrop.offsetMin = backdrop.offsetMax = Vector2.zero;
             var panel = Picture(backdrop, Ink);
             _panel = (RectTransform)panel.transform;
-            _panel.sizeDelta = new Vector2(438, 480);
+            _panel.sizeDelta = _titleScene ? new Vector2(510, 526) : new Vector2(438, 480);
+            if (_titleScene) BuildTitleBackdrop(shade, panorama, carrier);
             _canvas.SetActive(false);
         }
 
         internal void ShowTitle() => Open(Page.Title);
+
+        internal void ShowJournal(Func<string[]> entries)
+        {
+            if (IsOpen)
+            {
+                if (_page == Page.Journal) Hide();
+                return;
+            }
+            _journal = entries;
+            Open(Page.Journal);
+        }
 
         internal void MarkRunning()
         {
@@ -89,7 +105,7 @@ namespace Undergrid.Expedition
             _pendingWorld = null;
             _message = null;
             _canvas.SetActive(true);
-            Time.timeScale = 0;
+            if (!_titleScene) Time.timeScale = 0;
             Draw();
         }
 
@@ -118,13 +134,19 @@ namespace Undergrid.Expedition
             layout.spacing = 8;
             layout.childForceExpandHeight = false;
             layout.childForceExpandWidth = true;
-            Label("UNDERGRID", 32, Accent, 49);
+            Label(_titleScene ? "UNDERGRID" : "ЭКСПЕДИЦИЯ", _titleScene ? 38 : 28, Accent, 42);
+
+            if (RunArchive.Launching)
+            {
+                Label("Подготовка сектора…", 24, TextColor, 42);
+                return;
+            }
 
             if (_pendingWorld != null)
             {
                 Label("Заменить сохранённый рейс?", 22, TextColor, 42);
                 Label("Новый сектор займёт текущий слот сохранения.", 15, TextColor, 38);
-                Button("Начать новый рейс", () => RunArchive.Start(_pendingWorld), accent: true);
+                Button("Начать новый рейс", () => Launch(_pendingWorld), accent: true);
                 Button("Вернуться", () => { _pendingWorld = null; Draw(); });
                 return;
             }
@@ -135,7 +157,7 @@ namespace Undergrid.Expedition
                     Label("Станция  ·  Пояс астероидов", 15, TextColor, 30);
                     Button("Продолжить", () =>
                     {
-                        if (RunArchive.TryRead(out var save)) RunArchive.Start(save.options, save);
+                        if (RunArchive.TryRead(out var save)) Launch(save.options, save);
                         else { _message = "Сохранённый рейс недоступен"; Draw(); }
                     }, RunArchive.HasSave, true);
                     Button("Начать стандартный рейс", () => StartWorld(new RunArchive.WorldOptions()));
@@ -144,19 +166,7 @@ namespace Undergrid.Expedition
                     break;
                 case Page.World:
                     Label("Новый сектор", 24, TextColor, 34);
-                    var seed = InputRow("Seed", "913");
-                    var radius = InputRow("Радиус, м   320–1280", "640");
-                    var count = InputRow("Плотность   40–400 тел", "260");
-                    Button("Сгенерировать", () =>
-                    {
-                        if (!int.TryParse(seed.text, out int number)) number = 913;
-                        if (!int.TryParse(radius.text, out int meters)) meters = 640;
-                        if (!int.TryParse(count.text, out int bodies)) bodies = 260;
-                        StartWorld(new RunArchive.WorldOptions
-                        {
-                            seed = number, radius = Mathf.Clamp(meters, 320, 1280), count = Mathf.Clamp(bodies, 40, 400)
-                        });
-                    }, accent: true);
+                    WorldFields();
                     Button("Назад", () => Open(Page.Title));
                     break;
                 case Page.Pause:
@@ -173,8 +183,13 @@ namespace Undergrid.Expedition
                     {
                         if (!_save()) { _message = "Сохранение недоступно"; Draw(); return; }
                         Time.timeScale = 1;
-                        UnityEngine.SceneManagement.SceneManager.LoadScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name);
+                        UnityEngine.SceneManagement.SceneManager.LoadScene(RunArchive.TitleScene);
                     });
+                    break;
+                case Page.Journal:
+                    Label("Журнал заданий", 24, TextColor, 35);
+                    foreach (string entry in _journal()) Label(entry, 15, TextColor, 49);
+                    Button("Вернуться в рейс  ·  J", Hide, accent: true);
                     break;
                 case Page.Audio:
                     Label("Громкость", 23, TextColor, 34);
@@ -186,14 +201,77 @@ namespace Undergrid.Expedition
             if (!string.IsNullOrEmpty(_message)) Label(_message, 15, Accent, 28);
         }
 
+        private void BuildTitleBackdrop(Image shade, Sprite panorama, Sprite carrier)
+        {
+            shade.color = new Color(0.022f, 0.045f, 0.076f);
+            var art = Picture(shade.transform, new Color(0.67f, 0.77f, 0.92f));
+            art.sprite = panorama;
+            art.type = Image.Type.Tiled;
+            Fit(art.rectTransform);
+            if (carrier)
+            {
+                var ship = Picture(shade.transform, Color.white);
+                ship.sprite = carrier;
+                ship.preserveAspect = true;
+                var rect = ship.rectTransform;
+                rect.anchorMin = new Vector2(0.49f, 0.21f);
+                rect.anchorMax = new Vector2(0.96f, 0.81f);
+                rect.offsetMin = rect.offsetMax = Vector2.zero;
+                rect.localRotation = Quaternion.Euler(0, 0, 12);
+            }
+            var side = Picture(shade.transform, new Color(0.023f, 0.044f, 0.070f, 0.98f)).rectTransform;
+            side.anchorMin = Vector2.zero;
+            side.anchorMax = new Vector2(0.49f, 1);
+            side.offsetMin = side.offsetMax = Vector2.zero;
+            side.SetSiblingIndex(shade.transform.childCount - 2);
+            _panel.anchorMin = _panel.anchorMax = new Vector2(0.26f, 0.5f);
+            // Узкие окна получают полностью видимую форму при любом формате экрана.
+            if (Screen.width / (float)Screen.height < 1.65f)
+                _panel.anchorMin = _panel.anchorMax = new Vector2(0.5f, 0.5f);
+        }
+
+        private void WorldFields()
+        {
+            var seed = InputRow("Seed сектора", _draft.seed.ToString());
+            var radius = InputRow("Полуширина сектора, м  ·  240–1280", _draft.radius.ToString("0"));
+            var count = InputRow("Число тел (цель)  ·  80–800", _draft.count.ToString());
+            var debris = InputRow("Мелкие обломки, %", _draft.debrisPercent.ToString());
+            var tunnels = InputRow("Тела с тоннелями, %", _draft.tunnelPercent.ToString());
+            var belt = InputRow("Скопление в поясе, %", _draft.beltPercent.ToString());
+            var near = InputRow("Тел вблизи станции  ·  5–36", _draft.nearbyCount.ToString());
+            Button("Сгенерировать", () =>
+            {
+                _draft = new RunArchive.WorldOptions
+                {
+                    seed = ReadNumber(seed, 913, int.MinValue, int.MaxValue),
+                    radius = ReadNumber(radius, 640, 240, 1280),
+                    count = ReadNumber(count, 380, 80, 800),
+                    debrisPercent = ReadNumber(debris, 62, 0, 90),
+                    tunnelPercent = ReadNumber(tunnels, 38, 0, 100),
+                    beltPercent = ReadNumber(belt, 55, 0, 100),
+                    nearbyCount = ReadNumber(near, 18, 5, 36)
+                };
+                StartWorld(_draft);
+            }, accent: true);
+        }
+
+        private static int ReadNumber(InputField field, int fallback, int min, int max) =>
+            int.TryParse(field.text, out int value) ? Mathf.Clamp(value, min, max) : fallback;
+
         private void StartWorld(RunArchive.WorldOptions options)
         {
             if (!RunArchive.HasSave)
             {
-                RunArchive.Start(options);
+                Launch(options);
                 return;
             }
             _pendingWorld = options;
+            Draw();
+        }
+
+        private void Launch(RunArchive.WorldOptions world, RunArchive.Snapshot saved = null)
+        {
+            RunArchive.Start(world, saved);
             Draw();
         }
 
@@ -214,9 +292,10 @@ namespace Undergrid.Expedition
         private InputField InputRow(string name, string value)
         {
             var row = Row();
-            MakeText(row, name, 16, TextColor, TextAnchor.MiddleLeft);
+            var caption = MakeText(row, name, 16, TextColor, TextAnchor.MiddleLeft);
+            caption.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1;
             var background = Picture(row, Muted);
-            background.GetComponent<RectTransform>().sizeDelta = new Vector2(108, 38);
+            background.gameObject.AddComponent<LayoutElement>().preferredWidth = 108;
             var box = background.gameObject.AddComponent<InputField>();
             var label = MakeText(background.transform, string.Empty, 18, TextColor, TextAnchor.MiddleCenter);
             Fit(label.rectTransform);
@@ -231,9 +310,12 @@ namespace Undergrid.Expedition
         {
             var row = new GameObject("Параметр", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
             row.transform.SetParent(_entries.transform, false);
-            row.GetComponent<LayoutElement>().preferredHeight = 38;
+            row.GetComponent<LayoutElement>().preferredHeight = 32;
             var layout = row.GetComponent<HorizontalLayoutGroup>();
             layout.spacing = 10;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = false;
             return row.transform;
         }
 
@@ -254,7 +336,9 @@ namespace Undergrid.Expedition
             button.targetGraphic = graphic;
             button.interactable = enabled;
             button.onClick.AddListener(() => clicked());
-            graphic.gameObject.AddComponent<LayoutElement>().preferredHeight = 41;
+            var layout = graphic.gameObject.AddComponent<LayoutElement>();
+            layout.preferredHeight = 41;
+            if (parent) layout.flexibleWidth = 1;
             Text label = MakeText(graphic.transform, caption, 18, accent ? Ink : TextColor, TextAnchor.MiddleCenter);
             Fit(label.rectTransform);
         }

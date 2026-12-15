@@ -17,10 +17,11 @@ namespace Undergrid.Expedition
         [SerializeField, Range(0.1f, 0.55f), Tooltip("Шаг решётки и диаметр самого крупного гекса")] private float _hexScale = 0.18f;
         [SerializeField, Range(0, 1), Tooltip("Выраженность различий размеров гексов внутри одного астероида")]
         private float _hexVariation = 0.95f;
-        [SerializeField, Range(0, 420), Tooltip("Дополнительные астероиды в секторе")] private int _extraAsteroids = 260;
+        [SerializeField, Range(0, 420), Tooltip("Дополнительные астероиды в секторе")] private int _extraAsteroids = 380;
         [SerializeField] private ElementDefinition _silver;
         [SerializeField] private ElementDefinition _amethyst;
         [SerializeField] private ElementDefinition _iron;
+        [SerializeField] private ElementDefinition _coal, _gold, _platinum, _crystal;
         [SerializeField, Range(1, 40), Tooltip("Максимальный просвет выработки с видимой задней породой, в гексах")]
         private int _backingGap = 25;
         [SerializeField, Min(1), Tooltip("Цена единицы обычной породы")]
@@ -58,12 +59,12 @@ namespace Undergrid.Expedition
             if (RunArchive.Options != null)
             {
                 _seed = RunArchive.Options.seed;
-                _sectorRadius = RunArchive.Options.radius;
-                _extraAsteroids = RunArchive.Options.count;
+                _sectorRadius = Mathf.Clamp(RunArchive.Options.radius, 240, 1280);
+                _extraAsteroids = Mathf.Clamp(RunArchive.Options.count, 0, 800);
             }
             if (RunArchive.WaitingForRestore) return;
             GenerateRock(transform.position, _radius, 0);
-            if (RunArchive.Launching) GenerateBelt(_extraAsteroids);
+            GenerateBelt(_extraAsteroids);
             GenerateContractSample();
             SetSimulationOrigin(Vector2.zero, Vector2.zero);
         }
@@ -115,7 +116,7 @@ namespace Undergrid.Expedition
                         }
                     cells[index++] = cell.Key.q;
                     cells[index++] = cell.Key.r;
-                    cells[index++] = cell.Material == _ore ? 1 : cell.Material == _silver ? 2 : cell.Material == _amethyst ? 3 : cell.Material == _iron ? 4 : 0;
+                    cells[index++] = MaterialCode(cell.Material);
                     cells[index++] = cell.Fracture ? 1 : 0;
                 }
                 index = 0;
@@ -130,12 +131,15 @@ namespace Undergrid.Expedition
                     spin = rock.Body.angularVelocity, scale = rock.CellScale, profile = rock.Profile,
                     extent = rock.Layout.Extent, angle = rock.Layout.Angle, variation = rock.Layout.Variation, layoutSeed = rock.Layout.Seed, surveyExtent = rock.Survey.Extent,
                     kind = (int)rock.Kind, debris = rock.IsDebris, tunnels = rock.HasTunnels,
+                    caves = CaptureCaves(rock),
                     sample = rock.IsContractSample, fragment = rock.IsFragment, cells = cells, excavated = excavated,
                     diameters = diameters, support = support.Count > 0 ? support.ToArray() : null
                 });
             }
             return result;
         }
+
+        internal List<Asteroid> ActiveBodies => _simulation;
 
         internal int IndexOf(Asteroid body) => _bodies.IndexOf(body);
         internal Asteroid AtIndex(int index) => index >= 0 && index < _bodies.Count ? _bodies[index] : null;
@@ -176,10 +180,7 @@ namespace Undergrid.Expedition
                 for (int i = 0; i + 3 < data.cells.Length; i += stride)
                 {
                     var key = (data.cells[i], data.cells[i + 1]);
-                    ElementDefinition material = data.cells[i + 2] switch
-                    {
-                        1 => _ore, 2 => _silver, 3 => _amethyst, 4 => _iron, _ => _rock
-                    };
+                    ElementDefinition material = MaterialAt(data.cells[i + 2]);
                     int cellIndex = i / stride;
                     float diameter = data.diameters != null && cellIndex < data.diameters.Length ? data.diameters[cellIndex] : 0;
                     AddCell(rock, key.Item1, key.Item2, material, data.cells[i + 3] == 1, diameter);
@@ -197,6 +198,7 @@ namespace Undergrid.Expedition
                     rock.Excavated.Add(key);
                     rock.Survey.MarkExcavation(rock.Layout.Center(key));
                 }
+                RestoreCaves(rock, data.caves, archiveVersion);
                 rock.Survey.ApplyExcavation();
                 rock.Recalculate(this);
                 rock.Body.linearVelocity = data.velocity;
@@ -261,7 +263,10 @@ namespace Undergrid.Expedition
                 bool baseRoom = kind == CelestialKind.AlienBase;
                 int rings = Mathf.Max(Mathf.Abs(coord.q), Mathf.Abs(coord.r), Mathf.Abs(coord.q + coord.r));
                 if (tunnels && (!baseRoom || rings < radius - 1) && IsTunnel(location, phase, tunnelWidth, baseRoom))
+                {
+                    body.Caves.Add((coord.q, coord.r));
                     continue;
+                }
                 if (index == 0 && coord.r != 0 && coord.q < -radius + 2 && Mathf.Abs(coord.r) < 4) continue;
 
                 float frequency = packed ? smallPitch : 1f;
@@ -270,7 +275,7 @@ namespace Undergrid.Expedition
                 float richness = kind == CelestialKind.Planetoid ? (float)random.NextDouble() : vein;
                 bool plating = baseRoom && core > 0.07f && IsTunnel(location, phase,
                     tunnelWidth + 2.2f / radius, true, 2.2f / radius);
-                terrain.Add((coord.q, coord.r), (plating ? _iron : SectorMaterial(kind, profile, richness, core), false));
+                terrain.Add((coord.q, coord.r), (plating ? _iron : SectorMaterial(kind, profile, richness, core, Mathf.PerlinNoise(x * 8 + offset, y * 8)), false));
             }
 
             // У части тел выступ держится на одной клетке в выемке.
@@ -312,10 +317,11 @@ namespace Undergrid.Expedition
 
         private ElementDefinition PickOre(float richness, int profile)
         {
-            if (richness < 0.63f) return _rock;
-            if (richness < 0.76f) return profile switch { 1 => _silver, 2 => _amethyst, _ => _ore };
-            if (richness < 0.86f) return profile == 1 ? _ore : _silver;
-            return _amethyst;
+            if (richness < 0.57f) return _rock;
+            if (richness < 0.64f) return profile == 1 ? _iron : _coal;
+            if (richness < 0.73f) return profile switch { 1 => _silver, 2 => _amethyst, _ => _ore };
+            if (richness < 0.82f) return profile == 1 ? _ore : _silver;
+            return profile == 2 ? _crystal : _gold;
         }
 
         private Asteroid CreateBody(Vector3 position, Quaternion rotation, int profile, HexLayout layout, AsteroidSurvey survey = null, float surveyExtent = 0)
@@ -362,7 +368,6 @@ namespace Undergrid.Expedition
             for (int i = 0; i < _simulation.Count; i++)
             {
                 Asteroid first = _simulation[i];
-                first.KeepInSector(SectorRadius);
                 for (int j = i + 1; j < _simulation.Count; j++)
                 {
                     Asteroid second = _simulation[j];
@@ -465,6 +470,10 @@ namespace Undergrid.Expedition
                 "silver" => "Серебро",
                 "amethyst" => "Аметист",
                 "iron" => "Железо",
+                "coal" => "Уголь",
+                "gold" => "Золото",
+                "platinum" => "Платина",
+                "crystal" => "Светокристалл",
                 _ => material.Id
             }, material.Value);
         }
@@ -520,6 +529,7 @@ namespace Undergrid.Expedition
                 piece.HasTunnels = source.HasTunnels;
                 ApplyAppearance(piece);
                 piece.Excavated.UnionWith(source.Excavated);
+                piece.Caves.UnionWith(source.Caves);
                 foreach (var key in groups[i])
                 {
                     if (!source.Cells.TryGetValue(key, out RockCell cell)) continue;

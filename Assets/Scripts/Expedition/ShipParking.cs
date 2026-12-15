@@ -121,7 +121,7 @@ namespace Undergrid.Expedition
 
         internal void ParkAtStation(Vector2 center)
         {
-            Attach(_station, center, 0, _station.GetComponent<Collider2D>());
+            Attach(_station, center, 0, _station.GetComponentInChildren<Collider2D>());
             IsParked = true;
             _ship.position = center;
             _ship.rotation = 0;

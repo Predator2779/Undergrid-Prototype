@@ -10,7 +10,9 @@ namespace Undergrid.Expedition
     /// <summary>Хранит параметры генерации и один снимок текущего мира между сессиями.</summary>
     internal static class RunArchive
     {
-        private const int Version = 6;
+        private const int Version = 7;
+        internal const string TitleScene = "MainMenu";
+        internal const string FlightScene = "Expedition";
         private static string PathName => Path.Combine(Application.persistentDataPath, "undergrid-run.gz");
         internal static WorldOptions Options { get; private set; }
         private static Snapshot _pending;
@@ -24,7 +26,11 @@ namespace Undergrid.Expedition
         {
             public int seed = 913;
             public float radius = 640;
-            public int count = 260;
+            public int count = 380;
+            public int debrisPercent = 62;
+            public int tunnelPercent = 38;
+            public int beltPercent = 55;
+            public int nearbyCount = 18;
         }
 
         [Serializable]
@@ -51,6 +57,10 @@ namespace Undergrid.Expedition
             public float fuel;
             public float charge;
             public float oxygen;
+            public float hull = 100;
+            public Vector2 stationPosition, stationVelocity;
+            public int journal, mined, sold, recovered;
+            public bool hasStationPose;
             public Vector2 shipPosition, shipVelocity, minerPosition, minerVelocity;
             public float shipAngle, minerAngle;
             public bool shipFlip;
@@ -63,7 +73,7 @@ namespace Undergrid.Expedition
             public float rotation, spin, scale, extent, angle, variation, surveyExtent;
             public int profile, layoutSeed, kind;
             public bool sample, fragment, debris, tunnels;
-            public int[] cells, excavated, support;
+            public int[] cells, excavated, support, caves;
             public float[] diameters;
         }
 
@@ -84,11 +94,12 @@ namespace Undergrid.Expedition
 
         internal static void Start(WorldOptions options, Snapshot snapshot = null)
         {
+            if (_launching) return;
             Options = options;
             _pending = snapshot;
             _launching = true;
             Time.timeScale = 1;
-            SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+            SceneManager.LoadSceneAsync(FlightScene);
         }
 
         internal static bool ConsumeLaunch(out Snapshot snapshot)
