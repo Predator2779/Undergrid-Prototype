@@ -610,9 +610,8 @@ namespace Undergrid.Expedition
         private void StoreFragment()
         {
             Asteroid delivered = Tow;
-            float footprint = delivered.Cells.Count * delivered.CellScale * delivered.CellScale * 0.65f;
             float capacity = Contract.HasGear(RecoveryContract.Gear.Warehouse) ? 28f : 14f;
-            if (footprint > capacity)
+            if (delivered.Area > capacity)
             {
                 Notify("Глыба крупнее приёмной зоны. Разделите её перед сдачей");
                 return;

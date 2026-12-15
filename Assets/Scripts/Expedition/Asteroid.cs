@@ -23,6 +23,7 @@ namespace Undergrid.Expedition
         public int Value { get; private set; }
         public int OreCount { get; private set; }
         public float Radius { get; private set; }
+        internal float Area { get; private set; }
 
         private void Awake()
         {
@@ -48,10 +49,12 @@ namespace Undergrid.Expedition
             Vector2 sum = Vector2.zero;
             Value = 0;
             OreCount = 0;
+            Area = 0;
             foreach (RockCell cell in Cells.Values)
             {
                 float weight = field.MassOf(cell);
                 mass += weight;
+                Area += cell.Area;
                 sum += weight * cell.Center;
                 int value = cell.Material.Value;
                 Value += value;
