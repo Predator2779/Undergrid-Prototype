@@ -248,6 +248,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 6a1a41b29dff3764d99f524d15a591bb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  _starTile: {fileID: 1872196549}
+  _ambient: {fileID: 8300000, guid: 2280311a20ac70c45861d21d0c741dad, type: 3}
   _ship: {fileID: 1689069910}
   _carrierCutaway: {fileID: 21300000, guid: 919edd39aae344ec8d891312eb23acbf, type: 3}
   _miner: {fileID: 1129860463}
@@ -460,12 +462,12 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _seed: 913
-  _sectorRadius: 128
+  _sectorRadius: 640
   _rock: {fileID: 11400000, guid: 0f57bca879a8dd744a0ec30ab86a6fc7, type: 2}
   _ore: {fileID: 11400000, guid: fb45d2eeee95acf428c322b2d79df37a, type: 2}
-  _radius: 57
-  _hexScale: 0.2
-  _extraAsteroids: 30
+  _radius: 78
+  _hexScale: 0.13
+  _extraAsteroids: 260
   _silver: {fileID: 11400000, guid: 83a321ac01334c42a9be1e9bbc9f1e4b, type: 2}
   _amethyst: {fileID: 11400000, guid: cabb7c705ddd46f58cbf12ca5c5bdb47, type: 2}
   _rockMass: 1

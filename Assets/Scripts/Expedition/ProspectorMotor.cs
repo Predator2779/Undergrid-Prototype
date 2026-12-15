@@ -8,7 +8,7 @@ namespace Undergrid.Expedition
         private const float GripGap = 0.12f;
         private const float BootClearance = 0.034f;
         private const float WalkSpeed = 1.85f;
-        private const float AlignmentSpeed = 68f;
+        private const float AlignmentSpeed = 105f;
         private const float NormalDamping = 6f;
         private Vector2 _surfaceUp;
         private Rigidbody2D _lastGround;
@@ -45,11 +45,13 @@ namespace Undergrid.Expedition
         }
 
         internal void Move(Vector2 input, bool land, bool boost, float turn,
-            float speed, float surfaceTolerance)
+            float speed, float surfaceTolerance, bool powered = true, bool emergency = false)
         {
-            if (Walking && boost)
+            if (Walking && (boost && powered || emergency))
             {
-                _body.linearVelocity = _ground.GetPointVelocity(_body.position) + _surfaceUp * speed;
+                Vector2 direction = (_surfaceUp * Mathf.Max(0.6f, 1f + input.y * 0.45f)
+                    - Vector2.Perpendicular(_surfaceUp) * input.x * 0.7f).normalized;
+                _body.linearVelocity = _ground.GetPointVelocity(_body.position) + direction * speed;
                 _ground = null;
                 _releaseTime = Time.fixedTime + 0.3f;
             }
@@ -67,15 +69,22 @@ namespace Undergrid.Expedition
                 _lastGround = _ground;
                 Vector2 target = SampleSurfaceNormal();
                 float change = Vector2.Angle(_surfaceUp, target);
-                float damping = change > surfaceTolerance ? NormalDamping : NormalDamping * 0.55f;
+                float damping = change > surfaceTolerance ? NormalDamping * 1.35f : NormalDamping * 0.58f;
                 _surfaceUp = Vector2.Lerp(_surfaceUp, target, 1 - Mathf.Exp(-damping * Time.fixedDeltaTime)).normalized;
                 float angle = Vector2.SignedAngle(Vector2.up, _surfaceUp);
                 _body.MoveRotation(Mathf.MoveTowardsAngle(_body.rotation, angle, AlignmentSpeed * Time.fixedDeltaTime));
-                Vector2 tangent = -Vector2.Perpendicular(_normal);
+                Vector2 tangent = -Vector2.Perpendicular(_surfaceUp);
                 float correction = Mathf.Clamp((BootClearance - _gap) * 22f, -1.5f, 1f);
                 _body.linearVelocity = _ground.GetPointVelocity(_body.position) +
                     tangent * (WalkSpeed * input.x) + _normal * correction;
                 Thrust = Vector2.zero;
+                return;
+            }
+
+            if (!powered)
+            {
+                Thrust = Vector2.zero;
+                _body.AddForce(_field.GravityAt(_body.position) * _body.mass);
                 return;
             }
 
@@ -102,7 +111,7 @@ namespace Undergrid.Expedition
                 Vector2 average = Vector2.Perpendicular(across).normalized;
                 if (Vector2.Dot(average, _normal) > 0.3f) return average;
             }
-            return Vector2.Lerp(_surfaceUp, _normal, 0.35f).normalized;
+            return _normal;
         }
 
         private void FindSupport()

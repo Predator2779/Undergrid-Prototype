@@ -22,6 +22,7 @@ namespace Undergrid.Expedition
 
         private void OnGUI()
         {
+            if (_flight.MenuOpen) return;
             if (_flight.Port.IsOpen || Event.current.type != EventType.Repaint) return;
             _body ??= new GUIStyle(GUI.skin.label) { fontSize = 15, alignment = TextAnchor.MiddleLeft };
             _title ??= new GUIStyle(_body) { fontSize = 19, fontStyle = FontStyle.Bold };
@@ -36,7 +37,7 @@ namespace Undergrid.Expedition
             Sortie cargo = _flight.Cargo;
 
             Card(new Rect(18, 18, 236, 84), Aqua);
-            Text(new Rect(31, 26, 201, 26), _flight.InsideCarrier ? "ПАЛУБА" : cargo.OnBoard ? "ПЕРЕВОЗЧИК" : "СТАРАТЕЛЬ", Color.white, _title);
+            Text(new Rect(31, 26, 201, 26), _flight.InsideStation ? "СТАНЦИЯ" : _flight.InsideCarrier ? "ПАЛУБА" : cargo.OnBoard ? "ПЕРЕВОЗЧИК" : "СТАРАТЕЛЬ", Color.white, _title);
             Text(new Rect(31, 54, 220, 22), $"Трюм {cargo.HoldCount}/{cargo.HoldSize}     Ранец {cargo.PackCount}/{cargo.PackSize}", Dim, _body);
             Text(new Rect(31, 77, 220, 19), $"{cargo.Credits} кр.     Груз {cargo.CargoValue} кр.", Amber, _small);
 
@@ -120,6 +121,8 @@ namespace Undergrid.Expedition
                     Mark(x, y, radius - 10, _flight.RockOffset, "А", Amber);
                 if (_flight.SampleOffset is Vector2 sample)
                     Mark(x, y, radius - 16, sample, "К", Color.white);
+                if (_flight.RecoveryOffset is Vector2 recovery)
+                    Mark(x, y, radius - 10, recovery, "П", Amber);
             }
             else if (_flight.Docked)
                 Mark(x, y, radius - 10, _flight.DockOffset, "Т", Amber);

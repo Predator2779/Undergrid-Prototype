@@ -17,6 +17,19 @@ namespace Undergrid.Expedition
         private const int Segments = 12;
 
         internal Asteroid Load { get; private set; }
+        internal Vector2 Anchor => _joint.connectedAnchor;
+        internal float Length => _joint.distance;
+
+        internal void Attach(Asteroid target, Vector2 anchor, float distance)
+        {
+            Load = target;
+            _joint.connectedBody = target.Body;
+            _joint.connectedAnchor = anchor;
+            _joint.distance = Mathf.Max(WorkingLength, distance);
+            _joint.enabled = true;
+            _line.enabled = true;
+        }
+
         private float Capacity => _contract.Reinforced ? _reinforcedCapacity : _baseCapacity;
         internal float LoadRatio => Load ? Load.Body.mass / Capacity : 0;
 
@@ -64,12 +77,7 @@ namespace Undergrid.Expedition
             if (target.Body.mass > Capacity)
                 return $"Масса {target.Body.mass:0.#} / {Capacity:0.#} т. Отделите меньший кусок";
 
-            Load = target;
-            _joint.connectedBody = target.Body;
-            _joint.connectedAnchor = target.transform.InverseTransformPoint(hit.point);
-            _joint.distance = Mathf.Max(WorkingLength, hit.distance);
-            _joint.enabled = true;
-            _line.enabled = true;
+            Attach(target, target.transform.InverseTransformPoint(hit.point), hit.distance);
             return $"Захват  {target.Body.mass:0.#} т";
         }
 

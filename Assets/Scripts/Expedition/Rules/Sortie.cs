@@ -32,7 +32,7 @@ namespace Undergrid.Expedition
         public enum Place { Pack, Hold, Warehouse }
         public int PackSize { get; }
         public int HoldSize { get; }
-        public int WarehouseSize { get; }
+        public int WarehouseSize { get; private set; }
         public int PackCount => Total(_pack);
         public int HoldCount => Total(_hold);
         public int WarehouseCount => Total(_warehouse);
@@ -150,6 +150,31 @@ namespace Undergrid.Expedition
             foreach (var stack in shipment) Add(_warehouse, stack.Key, stack.Value);
             return true;
         }
+
+        /// <summary>Применяет состояние ранца и баланс из сохранённого рейса.</summary>
+        public void RestoreState(int credits, float charge, bool onBoard)
+        {
+            Credits = Math.Max(0, credits);
+            Charge = Math.Clamp(charge, 0, 100);
+            OnBoard = onBoard;
+        }
+
+        /// <summary>Возвращает сохранённый остаток в хранилище.</summary>
+        public void RestoreStack(Place place, CargoKind kind, int count)
+        {
+            if (count > 0) Add(Storage(place), kind, count);
+        }
+
+        /// <summary>Освобождает ранец и возвращает груз для создания обломков в мире.</summary>
+        public List<KeyValuePair<CargoKind, int>> SpillPack()
+        {
+            var cargo = new List<KeyValuePair<CargoKind, int>>(_pack);
+            _pack.Clear();
+            return cargo;
+        }
+
+        public void Recharge() => Charge = 100;
+        internal void ExpandWarehouse() => WarehouseSize += 40;
 
         internal bool TrySpend(int amount)
         {

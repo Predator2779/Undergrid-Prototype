@@ -69,7 +69,7 @@ namespace Undergrid.Expedition
                 Radius = Mathf.Max(Radius, offset.magnitude + 0.5f * CellScale);
             }
 
-            Geometry.Rebuild(Cells, Excavated, CellScale);
+            Geometry?.Rebuild(Cells, Excavated, CellScale, field.BackingGap);
             Body.mass = mass;
             Body.centerOfMass = center;
             Body.inertia = inertia;

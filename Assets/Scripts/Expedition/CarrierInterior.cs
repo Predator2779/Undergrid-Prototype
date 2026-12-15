@@ -29,6 +29,8 @@ namespace Undergrid.Expedition
         private Tween _blend;
         private float _position;
 
+        internal float DeckPosition => _position;
+        internal void RestoreDeck(float position) => Open(Mathf.Clamp(position, -DeckLimit, DeckLimit));
         internal bool IsOpen { get; private set; }
 
         internal CarrierInterior(Rigidbody2D ship, Rigidbody2D miner, SpriteRenderer shell, Sprite cutaway, int rockMask)

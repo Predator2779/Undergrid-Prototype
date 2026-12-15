@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace Undergrid.Expedition
 {
-    /// <summary>Проигрывает короткие синтезированные сигналы взаимодействия без фоновой музыки.</summary>
+    /// <summary>Проигрывает короткие синтезированные сигналы взаимодействия и учитывает громкость эффектов.</summary>
     internal sealed class FlightSounds
     {
         internal enum Cue { Tool, Break, Pickup, Scan, Lock }
@@ -24,7 +24,7 @@ namespace Undergrid.Expedition
 
         internal void Play(Cue cue)
         {
-            if (_source) _source.PlayOneShot(_clips[(int)cue], cue == Cue.Tool ? 0.44f : 0.68f);
+            if (_source) _source.PlayOneShot(_clips[(int)cue], (cue == Cue.Tool ? 0.44f : 0.68f) * RunMenu.Effects);
         }
 
         private static AudioClip Create(string name, float duration, float start, float end, float grit)

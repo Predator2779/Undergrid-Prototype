@@ -29,6 +29,16 @@ namespace Undergrid.Expedition
         internal bool IsParked { get; private set; }
         internal bool IsLanding { get; private set; }
         internal bool HoldsShip => IsParked || IsLanding;
+        internal Rigidbody2D Support => _support;
+        internal void RestoreParked(Rigidbody2D support, Vector2 center, float rotation)
+        {
+            Collider2D surface = support.GetComponent<Collider2D>();
+            if (!surface) surface = support.GetComponentInChildren<Collider2D>();
+            Attach(support, center, rotation, surface);
+            IsParked = true;
+            IsLanding = false;
+        }
+
         internal bool AtStation => IsParked && _support == _station;
         internal Vector2 Up => Rotate(Vector2.up, _ship.rotation);
 

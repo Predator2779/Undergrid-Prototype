@@ -264,9 +264,14 @@ namespace Undergrid.Expedition
 
         private void DrawRecovery()
         {
+            if (_tab == 2)
+            {
+                DrawGear();
+                return;
+            }
             var panel = Box(_content, "Заказ и оборудование", new Rect(0.035f, 0.09f, 0.93f, 0.62f), Card);
             Text(panel, new Rect(0.06f, 0.77f, 0.88f, 0.16f),
-                _tab == 2 ? "Усиленный трос" : "Доставить образец К-17", 31, TextColor, bold: true);
+                "Доставить образец К-17", 31, TextColor, bold: true);
             Text(panel, new Rect(0.06f, 0.60f, 0.88f, 0.14f),
                 _contract.Completed ? $"Образец принят. Выплачено {_contract.Reward} кр."
                 : $"Целый образец · {_sampleMass:0.#} т     Награда · {_contract.Reward} кр.", 22, Primary);
@@ -290,6 +295,38 @@ namespace Undergrid.Expedition
                 else Text(panel, new Rect(0.06f, 0.15f, 0.88f, 0.15f),
                     $"До покупки не хватает {_contract.UpgradePrice - _cargo.Credits} кр.", 20, TextColor);
             }
+        }
+
+        private void DrawGear()
+        {
+            var panel = Box(_content, "Оборудование", new Rect(0.035f, 0.09f, 0.93f, 0.70f), Card);
+            GearRow(panel, 0, "Усиленный трос", $"Грузоподъёмность  {_baseCapacity:0.#} → {_reinforcedCapacity:0.#} т",
+                _contract.UpgradePrice, _contract.Reinforced, () => _contract.TryBuyReinforcement(_cargo));
+            GearRow(panel, 1, "Магнит ранца", "Радиус подбора ×1,65", RecoveryContract.Gear.Magnet);
+            GearRow(panel, 2, "Усиленный бур", "Скорость добычи +40%", RecoveryContract.Gear.Drill);
+            GearRow(panel, 3, "Маневровые двигатели", "Разгон перевозчика +35%", RecoveryContract.Gear.Drive);
+            GearRow(panel, 4, "Модуль склада", "+40 ед. хранения и увеличенная зона переработки", RecoveryContract.Gear.Warehouse);
+        }
+
+        private void GearRow(RectTransform parent, int row, string name, string detail, RecoveryContract.Gear gear) =>
+            GearRow(parent, row, name, detail, RecoveryContract.GearPrice(gear), _contract.HasGear(gear),
+                () => _contract.TryBuyGear(_cargo, gear));
+
+        private void GearRow(RectTransform parent, int row, string name, string detail, int price, bool installed,
+            System.Func<bool> purchase)
+        {
+            float y = 0.79f - 0.185f * row;
+            var strip = Box(parent, name, new Rect(0.027f, y, 0.946f, 0.17f), Border);
+            Text(strip, new Rect(0.03f, 0.41f, 0.62f, 0.56f), name, 23, TextColor, bold: true);
+            Text(strip, new Rect(0.03f, 0.04f, 0.64f, 0.44f), detail, 17, Secondary);
+            if (installed || _cargo.Credits < price)
+                Text(strip, new Rect(0.68f, 0.12f, 0.29f, 0.76f),
+                    installed ? "Установлено" : $"{price} кр. · не хватает", 17, Secondary, TextAnchor.MiddleCenter);
+            else Action(strip, new Rect(0.71f, 0.15f, 0.27f, 0.70f), $"Купить · {price} кр.", () =>
+            {
+                if (purchase()) _confirmed?.Invoke();
+                Refresh();
+            }, true);
         }
 
         private void Quantity(int desired, int limit)

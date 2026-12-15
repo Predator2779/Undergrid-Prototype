@@ -13,14 +13,16 @@ namespace Undergrid.Expedition
         internal static readonly Color SaleColor = new(1f, 0.76f, 0.35f);
         private const float DashLength = 0.105f;
         private const float DashPeriod = 0.18f;
-        private const float PickupDelay = 0.65f;
+        private const float PickupDelay = 0.92f;
+        private Sprite _nugget;
+        private Texture2D _nuggetTexture;
         private const int RingSegments = 24;
         private readonly Transform _root;
         private readonly Rigidbody2D _miner;
         private readonly Material _material;
         private readonly LineRenderer[] _dashes = new LineRenderer[24];
-        private readonly SpriteRenderer[] _indicators = new SpriteRenderer[4];
-        private readonly List<RockCell> _indicatorCells = new(4);
+        private readonly SpriteRenderer[] _indicators = new SpriteRenderer[16];
+        private readonly List<RockCell> _indicatorCells = new(16);
         private readonly ParticleSystem _vapor;
         private readonly FlightSounds _audio;
         private readonly PhysicsMaterial2D _bounce;
@@ -104,30 +106,80 @@ namespace Undergrid.Expedition
             indicator.transform.localScale = Vector3.one * scale;
         }
 
-        internal void Drop(Sprite sprite, Color color, Vector3 scale, Vector2 center, Vector2 drift,
+        internal void Drop(Color color, Vector3 scale, Vector2 center, Vector2 drift,
             Vector2 miner, CargoKind kind)
         {
             SpriteRenderer view = CreateSprite("Добытая руда");
-            view.sprite = sprite;
+            view.sprite = Nugget();
             view.color = Color.Lerp(color, new Color(1f, 0.95f, 0.81f), 0.32f);
-            view.transform.position = center;
-            Bounds bounds = sprite.bounds;
-            float size = scale.x / (3f * Mathf.Max(0.01f, Mathf.Max(bounds.size.x, bounds.size.y)));
+            Bounds bounds = view.sprite.bounds;
+            float size = Mathf.Max(0.12f, scale.x * 0.83f);
+            Vector2 forward = (miner - center).normalized;
+            view.transform.position = center + forward * Mathf.Max(0.09f, scale.x * 0.45f);
             view.transform.localScale = Vector3.one * size;
+            view.sortingOrder = 32;
             var body = view.gameObject.AddComponent<Rigidbody2D>();
             body.gravityScale = 0;
             body.mass = 0.035f;
-            body.linearDamping = 1.2f;
+            body.linearDamping = 2.2f;
             body.angularDamping = 1.1f;
             body.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
-            body.linearVelocity = drift + (miner - center).normalized * 1.8f + Random.insideUnitCircle * 0.32f;
+            body.linearVelocity = drift + (miner - center).normalized * 1.45f + Random.insideUnitCircle * 0.32f;
             body.angularVelocity = Random.Range(-230f, 230f);
             var collider = view.gameObject.AddComponent<CircleCollider2D>();
-            collider.radius = Mathf.Max(bounds.size.x, bounds.size.y) * 0.43f;
+            collider.radius = Mathf.Max(bounds.size.x, bounds.size.y) * 0.22f;
             collider.offset = bounds.center;
             collider.sharedMaterial = _bounce;
             Physics2D.IgnoreCollision(collider, _miner.GetComponent<Collider2D>());
             _ore.Add(new LooseOre { View = view.transform, Body = body, Kind = kind, ReadyAt = Time.time + PickupDelay });
+        }
+
+        internal List<RunArchive.Drop> CaptureDrops()
+        {
+            var result = new List<RunArchive.Drop>(_ore.Count);
+            foreach (LooseOre ore in _ore)
+                result.Add(new RunArchive.Drop
+                {
+                    id = ore.Kind.Id, name = ore.Kind.Name, value = ore.Kind.Value,
+                    position = ore.Body.position, velocity = ore.Body.linearVelocity
+                });
+            return result;
+        }
+
+        internal void RestoreDrop(RunArchive.Drop data)
+        {
+            var kind = new CargoKind(data.id, data.name, data.value);
+            Drop(CargoTint(kind), Vector3.one * 0.32f, data.position, data.velocity, data.position, kind);
+            _ore[^1].Body.linearVelocity = data.velocity;
+        }
+
+        internal static Color CargoTint(CargoKind kind) => kind.Id.ToLowerInvariant() switch
+        {
+            "copper" => new Color(0.98f, 0.54f, 0.27f),
+            "silver" => new Color(0.65f, 0.89f, 1f),
+            "amethyst" => new Color(0.81f, 0.56f, 1f),
+            _ => SaleColor
+        };
+
+        private Sprite Nugget()
+        {
+            if (_nugget) return _nugget;
+            const int side = 17;
+            _nuggetTexture = new Texture2D(side, side, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
+            var pixels = new Color32[side * side];
+            for (int y = 0; y < side; y++)
+            for (int x = 0; x < side; x++)
+            {
+                int edge = Mathf.Abs(x - 8) + Mathf.Abs(y - 8);
+                if (edge > 8) continue;
+                byte tone = edge == 3 ? (byte)148 : y > 8 ? (byte)255 : (byte)220;
+                byte alpha = edge <= 3 ? (byte)255 : (byte)((9 - edge) * 13);
+                pixels[y * side + x] = new Color32(tone, tone, tone, alpha);
+            }
+            _nuggetTexture.SetPixels32(pixels);
+            _nuggetTexture.Apply();
+            _nugget = Sprite.Create(_nuggetTexture, new Rect(0, 0, side, side), Vector2.one * 0.5f, side);
+            return _nugget;
         }
 
         internal void Play(FlightSounds.Cue cue) => _audio.Play(cue);
@@ -144,6 +196,8 @@ namespace Undergrid.Expedition
         {
             Object.Destroy(_bounce);
             _audio.Release();
+            Object.Destroy(_nugget);
+            Object.Destroy(_nuggetTexture);
         }
 
         internal string Collect(Sortie cargo, float radius)
@@ -153,7 +207,7 @@ namespace Undergrid.Expedition
             {
                 LooseOre drop = _ore[i];
                 if (cargo.OnBoard || Time.time < drop.ReadyAt ||
-                    Vector2.Distance(drop.View.position, _miner.position) > radius || !cargo.TryMine(drop.Kind, 0))
+                    (drop.Body.position - _miner.position).sqrMagnitude > radius * radius || !cargo.TryMine(drop.Kind, 0))
                     continue;
 
                 _ore.RemoveAt(i);

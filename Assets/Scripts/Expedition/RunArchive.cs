@@ -1,0 +1,142 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace Undergrid.Expedition
+{
+    /// <summary>Хранит параметры генерации и один снимок текущего мира между сессиями.</summary>
+    internal static class RunArchive
+    {
+        private const int Version = 1;
+        private static string PathName => Path.Combine(Application.persistentDataPath, "undergrid-run.gz");
+        internal static WorldOptions Options { get; private set; }
+        private static Snapshot _pending;
+        private static bool _launching;
+        internal static bool WaitingForRestore => _pending != null;
+        internal static bool Launching => _launching;
+        internal static bool HasSave => File.Exists(PathName);
+
+        [Serializable]
+        internal sealed class WorldOptions
+        {
+            public int seed = 913;
+            public float radius = 640;
+            public int count = 260;
+        }
+
+        [Serializable]
+        internal sealed class Snapshot
+        {
+            public int version = Version;
+            public WorldOptions options;
+            public List<Body> bodies;
+            public List<Stack> stacks;
+            public List<Drop> drops;
+            public int credits;
+            public int upgrades;
+            public int warehouseCapacity;
+            public bool reinforced;
+            public bool completed;
+            public bool emergencyUsed;
+            public bool docked;
+            public int support = -1;
+            public int tow = -1;
+            public Vector2 towAnchor;
+            public float towLength;
+            public int mode;
+            public float deckPosition;
+            public float fuel;
+            public float charge;
+            public float oxygen;
+            public Vector2 shipPosition, shipVelocity, minerPosition, minerVelocity;
+            public float shipAngle, minerAngle;
+            public bool shipFlip;
+        }
+
+        [Serializable]
+        internal sealed class Body
+        {
+            public Vector2 position, velocity;
+            public float rotation, spin, scale;
+            public int profile;
+            public bool sample, fragment;
+            public int[] cells, excavated;
+        }
+
+        [Serializable]
+        internal sealed class Drop
+        {
+            public string id, name;
+            public int value;
+            public Vector2 position, velocity;
+        }
+
+        [Serializable]
+        internal sealed class Stack
+        {
+            public string id, name;
+            public int value, count, place;
+        }
+
+        internal static void Start(WorldOptions options, Snapshot snapshot = null)
+        {
+            Options = options;
+            _pending = snapshot;
+            _launching = true;
+            Time.timeScale = 1;
+            SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+        }
+
+        internal static bool ConsumeLaunch(out Snapshot snapshot)
+        {
+            snapshot = _pending;
+            _pending = null;
+            bool launching = _launching;
+            _launching = false;
+            return launching;
+        }
+
+        internal static bool TryRead(out Snapshot snapshot)
+        {
+            snapshot = null;
+            try
+            {
+                if (!HasSave) return false;
+                using var file = File.OpenRead(PathName);
+                using var stream = new GZipStream(file, CompressionMode.Decompress);
+                using var reader = new StreamReader(stream);
+                snapshot = JsonUtility.FromJson<Snapshot>(reader.ReadToEnd());
+                return snapshot != null && snapshot.version == Version && snapshot.options != null &&
+                    snapshot.bodies != null && snapshot.stacks != null;
+            }
+            catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+            {
+                Debug.LogWarning($"Сохранение Undergrid недоступно: {exception.Message}");
+                return false;
+            }
+        }
+
+        internal static bool Write(Snapshot snapshot)
+        {
+            string temporary = PathName + ".tmp";
+            try
+            {
+                using (var file = File.Create(temporary))
+                using (var stream = new GZipStream(file, System.IO.Compression.CompressionLevel.Fastest))
+                using (var writer = new StreamWriter(stream))
+                    writer.Write(JsonUtility.ToJson(snapshot));
+                if (File.Exists(PathName)) File.Replace(temporary, PathName, null);
+                else File.Move(temporary, PathName);
+                return true;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                Debug.LogWarning($"Не удалось сохранить Undergrid: {exception.Message}");
+                return false;
+            }
+        }
+    }
+}

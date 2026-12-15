@@ -1,0 +1,163 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Undergrid.Expedition
+{
+    public sealed partial class FirstFlight
+    {
+        [SerializeField, Tooltip("Текстура звёзд для повторяемого фона")] private SpriteRenderer _starTile;
+        [SerializeField, Tooltip("Фоновая музыка рейса")] private AudioClip _ambient;
+        private RunMenu _runMenu;
+        private AudioSource _music;
+        private ParallaxSky _sky;
+        private bool _running;
+        private bool _emergencyUsed;
+        private bool _emergencyPulse;
+        private float _nextSimulation;
+        private float _nextRecovery;
+
+        private void Start()
+        {
+            if (!RunArchive.ConsumeLaunch(out var saved))
+            {
+                _runMenu.ShowTitle();
+                return;
+            }
+            if (saved != null) RestoreRun(saved);
+            _field.SetSimulationOrigin(Pilot.position, _ship.position);
+            _camera.transform.position = new Vector3(Pilot.position.x, Pilot.position.y, -10);
+            _cameraAngle = Pilot.rotation;
+            _camera.transform.rotation = Quaternion.Euler(0, 0, _cameraAngle);
+            _camera.orthographicSize = _zoom;
+            _running = true;
+            _runMenu.MarkRunning();
+            if (saved == null) SaveRun();
+        }
+
+        private void OnApplicationQuit()
+        {
+            if (_running) SaveRun();
+        }
+
+        private bool SaveRun()
+        {
+            if (!_running) return false;
+            var stacks = new List<RunArchive.Stack>();
+            foreach (Sortie.Place place in Enum.GetValues(typeof(Sortie.Place)))
+            foreach (var stack in Cargo.Items(place))
+                stacks.Add(new RunArchive.Stack
+                {
+                    id = stack.Key.Id, name = stack.Key.Name, value = stack.Key.Value,
+                    count = stack.Value, place = (int)place
+                });
+            Rigidbody2D support = _parking.IsParked ? _parking.Support : null;
+            int asteroid = support && support.TryGetComponent(out Asteroid rock) ? _field.IndexOf(rock) : -1;
+            return RunArchive.Write(new RunArchive.Snapshot
+            {
+                options = RunArchive.Options ?? new RunArchive.WorldOptions(),
+                bodies = _field.CaptureBodies(), drops = _effects.CaptureDrops(), stacks = stacks,
+                credits = Cargo.Credits, charge = Cargo.Charge, oxygen = _oxygen, fuel = Fuel,
+                warehouseCapacity = Cargo.WarehouseSize, upgrades = Contract.GearMask,
+                reinforced = Contract.Reinforced, completed = Contract.Completed, emergencyUsed = _emergencyUsed,
+                docked = _parking.AtStation, support = asteroid, tow = _field.IndexOf(Tow),
+                towAnchor = _cable.Anchor, towLength = _cable.Length,
+                mode = IsPiloting ? 0 : InsideCarrier ? 1 : InsideStation ? 3 : 2,
+                deckPosition = InsideStation ? _port.DeckX : _cabin.DeckPosition,
+                shipPosition = _ship.position, shipAngle = _ship.rotation, shipVelocity = _ship.linearVelocity,
+                shipFlip = _shipSprite.flipX, minerPosition = _miner.position, minerAngle = _miner.rotation,
+                minerVelocity = _miner.linearVelocity
+            });
+        }
+
+        private void RestoreRun(RunArchive.Snapshot saved)
+        {
+            _field.RestoreBodies(saved.bodies);
+            Cargo = new Sortie(_packSize, _holdSize, Mathf.Max(1, saved.warehouseCapacity));
+            Cargo.RestoreState(saved.credits, saved.charge, saved.mode is 0 or 1);
+            foreach (RunArchive.Stack stack in saved.stacks)
+                Cargo.RestoreStack((Sortie.Place)stack.place, new CargoKind(stack.id, stack.name, stack.value), stack.count);
+            Contract.Restore(saved.reinforced, saved.completed, saved.upgrades);
+            _emergencyUsed = saved.emergencyUsed;
+            Fuel = saved.fuel;
+            _oxygen = saved.oxygen;
+            _shipSprite.flipX = saved.shipFlip;
+            _parking.Lift(false);
+            _ship.transform.SetPositionAndRotation(saved.shipPosition, Quaternion.Euler(0, 0, saved.shipAngle));
+            _ship.position = saved.shipPosition;
+            _ship.rotation = saved.shipAngle;
+            _ship.linearVelocity = saved.shipVelocity;
+            _field.SetSimulationOrigin(saved.mode == 2 ? saved.minerPosition : saved.shipPosition, saved.shipPosition);
+            Asteroid support = _field.AtIndex(saved.support);
+            if (saved.docked || support)
+                _parking.RestoreParked(saved.docked ? _port.Support : support.Body, saved.shipPosition, saved.shipAngle);
+            Asteroid load = _field.AtIndex(saved.tow);
+            if (load) _cable.Attach(load, saved.towAnchor, saved.towLength);
+            if (saved.mode == 1)
+            {
+                _cabin.RestoreDeck(saved.deckPosition);
+                _zoom = _cabinZoom;
+            }
+            else if (saved.mode == 3) EnterStation(saved.deckPosition);
+            else if (saved.mode == 2)
+            {
+                _miner.gameObject.SetActive(true);
+                _miner.simulated = true;
+                PlaceMiner(saved.minerPosition, saved.minerAngle);
+                _miner.linearVelocity = saved.minerVelocity;
+                _zoom = _minerZoom;
+            }
+            if (saved.drops != null)
+                foreach (RunArchive.Drop drop in saved.drops)
+                    _effects.RestoreDrop(drop);
+            Physics2D.SyncTransforms();
+        }
+
+        private void EnterStation(float? savedDeck = null)
+        {
+            if (savedDeck.HasValue) _port.Enter(savedDeck.Value);
+            else _port.Enter();
+            _miner.gameObject.SetActive(true);
+            _miner.simulated = false;
+            _motor.Reset();
+            Cargo.Recharge();
+            _oxygen = 100;
+            _emergencyUsed = false;
+            _zoom = 3.35f;
+            PlaceMiner(_port.DeckPosition, 0);
+            CancelDig();
+            ResetIntent();
+            _aimCell = null;
+            HoverLabel = null;
+        }
+
+        private void ExitStation()
+        {
+            _port.Exit();
+            PlaceMiner(_port.Entrance, 0);
+            _miner.simulated = true;
+            _miner.linearVelocity = Vector2.zero;
+            _motor.Reset();
+            Physics2D.SyncTransforms();
+            _motor.Move(Vector2.zero, true, false, 0, _minerSpeed, _surfaceTolerance);
+            _zoom = _minerZoom;
+            ResetIntent();
+        }
+
+        private void PlaceMiner(Vector2 point, float angle)
+        {
+            _miner.transform.SetPositionAndRotation(point, Quaternion.Euler(0, 0, angle));
+            _miner.position = point;
+            _miner.rotation = angle;
+        }
+
+        private void Die()
+        {
+            foreach (var stack in Cargo.SpillPack())
+            for (int i = 0; i < stack.Value; i++)
+                _effects.Drop(FlightEffects.CargoTint(stack.Key), Vector3.one * 0.32f, _miner.position,
+                    _miner.linearVelocity * 0.25f + UnityEngine.Random.insideUnitCircle * 0.9f, _miner.position, stack.Key);
+            Board("Кислород исчерпан. Груз остался на месте гибели");
+        }
+    }
+}

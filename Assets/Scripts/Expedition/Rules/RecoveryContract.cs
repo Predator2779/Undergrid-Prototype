@@ -5,6 +5,30 @@ namespace Undergrid.Expedition
     /// <summary>Отвечает за покупку троса и однократное закрытие контракта на тяжёлый образец.</summary>
     public sealed class RecoveryContract
     {
+        public enum Gear { Magnet, Drill, Drive, Warehouse }
+        public int GearMask { get; private set; }
+        public bool HasGear(Gear gear) => (GearMask & (1 << (int)gear)) != 0;
+        public static int GearPrice(Gear gear) => gear switch
+        {
+            Gear.Magnet => 24, Gear.Drill => 28, Gear.Drive => 36, Gear.Warehouse => 32, _ => 0
+        };
+
+        /// <summary>Покупает улучшение один раз и расширяет склад при установке модулей.</summary>
+        public bool TryBuyGear(Sortie cargo, Gear gear)
+        {
+            if (HasGear(gear) || !cargo.TrySpend(GearPrice(gear))) return false;
+            GearMask |= 1 << (int)gear;
+            if (gear == Gear.Warehouse) cargo.ExpandWarehouse();
+            return true;
+        }
+
+        public void Restore(bool reinforced, bool completed, int gearMask)
+        {
+            Reinforced = reinforced;
+            Completed = completed;
+            GearMask = gearMask;
+        }
+
         public int UpgradePrice { get; }
         public int Reward { get; }
         public bool Reinforced { get; private set; }

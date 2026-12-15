@@ -16,7 +16,6 @@ namespace Undergrid.Expedition
         {
             (0, 1), (1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1)
         };
-        private const int BackingSpan = 4;
         private const float HalfWidth = 0.4330127f;
         private const float QuarterHeight = 0.25f;
         private readonly Mesh _mesh;
@@ -60,7 +59,7 @@ namespace Undergrid.Expedition
             return cell != null;
         }
 
-        internal void Rebuild(Dictionary<(int q, int r), RockCell> cells, HashSet<(int q, int r)> excavated, float scale)
+        internal void Rebuild(Dictionary<(int q, int r), RockCell> cells, HashSet<(int q, int r)> excavated, float scale, int backingGap)
         {
             var vertices = new List<Vector3>(cells.Count * 6);
             var triangles = new List<int>(cells.Count * 12);
@@ -114,7 +113,7 @@ namespace Undergrid.Expedition
             // Задняя стенка существует только там, где сохранились оба края этого фрагмента.
             foreach (var key in excavated)
             {
-                if (!HexConnectivity.SupportsBacking(key, isSolid, wasExcavated, BackingSpan)) continue;
+                if (!HexConnectivity.SupportsBacking(key, isSolid, wasExcavated, backingGap)) continue;
 
                 int start = vertices.Count;
                 Vector2Int center = KeyCenter(key);
