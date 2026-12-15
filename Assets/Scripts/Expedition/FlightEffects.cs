@@ -249,7 +249,6 @@ namespace Undergrid.Expedition
 
         internal void RockBreak(Vector2 center, Vector2 miner, Color tint, float diameter, bool ore, bool split)
         {
-            Play(split ? FlightSounds.Cue.Fracture : ore ? FlightSounds.Cue.BreakOre : FlightSounds.Cue.Break);
             Vector2 outward = (miner - center).normalized;
             float radius = Mathf.Clamp(diameter * 1.9f, 0.2f, 0.64f);
             if (ore || split) Pulse(center, Color.Lerp(tint, SaleColor, 0.28f), split ? 0.95f : radius);
