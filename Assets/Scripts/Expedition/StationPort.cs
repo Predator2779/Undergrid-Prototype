@@ -177,7 +177,11 @@ namespace Undergrid.Expedition
         internal void UpdateLight(bool ready, bool landed) =>
             _dockLight.color = ready || landed ? new Color(0.49f, 0.96f, 0.62f) : IdleLight;
 
-        internal void Release() => Object.Destroy(_panel);
+        internal void Release()
+        {
+            _menu.Release();
+            Object.Destroy(_panel);
+        }
 
         private SpriteRenderer Renderer(string name, Vector2 center, Vector2 size, Color color, int order, Transform parent = null)
         {
