@@ -35,6 +35,7 @@ Shader "Undergrid/Asteroid Shell"
             TEXTURE2D(_Excavation);
             SAMPLER(sampler_Excavation);
             float4 _Scan;
+            float _ExcavationExtent;
             half4 _ShellTint;
             float4 _Tool;
 
@@ -54,7 +55,7 @@ Shader "Undergrid/Asteroid Shell"
             half4 Frag(Varyings input) : SV_Target
             {
                 float2 p = input.rockPosition;
-                half dug = SAMPLE_TEXTURE2D(_Excavation, sampler_Excavation, p / 40.0 + 0.5).r;
+                half dug = SAMPLE_TEXTURE2D(_Excavation, sampler_Excavation, p / _ExcavationExtent + 0.5).r;
                 float distanceToScan = distance(input.cell, _Scan.xy);
                 half scan = step(distanceToScan, _Scan.z) * _Scan.w;
                 half ring = (1 - smoothstep(0.0, 0.13, abs(distanceToScan - _Scan.z))) * scan;

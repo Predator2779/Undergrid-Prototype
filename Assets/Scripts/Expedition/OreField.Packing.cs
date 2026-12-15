@@ -34,8 +34,16 @@ namespace Undergrid.Expedition
             new(2.25f, 0.085f)
         };
 
+        private static readonly PackingTier[] StandardTiers =
+        {
+            new(4.82f, 0.0015f),
+            new(3.21f, 0.008f),
+            new(2.48f, 0.026f),
+            new(1.84f, 0.040f)
+        };
+
         private void PackHexes(Asteroid body, Dictionary<(int q, int r), (ElementDefinition material, bool fracture)> terrain,
-            int radius, System.Random random)
+            int radius, System.Random random, bool crystalline)
         {
             var candidates = new List<(int q, int r)>(terrain.Keys);
             for (int i = candidates.Count - 1; i > 0; i--)
@@ -45,17 +53,23 @@ namespace Undergrid.Expedition
             }
 
             float pitch = body.CellScale;
-            foreach (PackingTier tier in PackingTiers)
+            int big = 0;
+            int bigLimit = Mathf.Clamp(Mathf.RoundToInt(6f * radius * radius / (68f * 68f)), 1, 25);
+            foreach (PackingTier tier in crystalline ? PackingTiers : StandardTiers)
             {
                 if (tier.Size > radius) continue;
                 foreach (var key in candidates)
                 {
+                    if (!crystalline && tier.Size > 4f && big >= bigLimit) break;
                     if (body.Slots.ContainsKey(key) || random.NextDouble() >= tier.Chance * body.Layout.Variation ||
                         !CanPlace(body, terrain, key, tier)) continue;
 
                     // Размер гуляет внутри того же слоя решётки, для которого рассчитана опора.
                     float minimum = Mathf.Floor(tier.Size) + 0.05f;
-                    float diameter = pitch * Mathf.Lerp(minimum, tier.Size, (float)random.NextDouble());
+                    float size = Mathf.Lerp(minimum, tier.Size, (float)random.NextDouble());
+                    if (!crystalline) size = Mathf.Round(size * 20f) / 20f;
+                    float diameter = pitch * size;
+                    if (tier.Size > 4f) big++;
                     RockCell block = AddCell(body, key.q, key.r, terrain[key].material, diameter: diameter);
                     foreach (var offset in tier.Footprint)
                     {
@@ -71,7 +85,9 @@ namespace Undergrid.Expedition
                 var material = pair.Value.material;
                 if (!body.Slots.TryGetValue(key, out RockCell large))
                 {
-                    AddCell(body, key.q, key.r, material, pair.Value.fracture, pitch);
+                    float size = !crystalline && !pair.Value.fracture && random.NextDouble() < 0.33
+                        ? random.Next(15, 20) / 20f : 1f;
+                    AddCell(body, key.q, key.r, material, pair.Value.fracture, pitch * size);
                     continue;
                 }
                 if (large.Key == key) continue;
@@ -82,7 +98,7 @@ namespace Undergrid.Expedition
                 if (clearance < 0.28f) continue;
                 body.Slots.Remove(key);
                 large.ExtraSlots.Remove(key);
-                AddCell(body, key.q, key.r, material, diameter: pitch * (clearance - 0.025f));
+                AddCell(body, key.q, key.r, material, diameter: pitch * (clearance - (crystalline ? 0.025f : 0.001f)));
             }
         }
 

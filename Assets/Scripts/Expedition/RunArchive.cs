@@ -10,7 +10,7 @@ namespace Undergrid.Expedition
     /// <summary>Хранит параметры генерации и один снимок текущего мира между сессиями.</summary>
     internal static class RunArchive
     {
-        private const int Version = 5;
+        private const int Version = 6;
         private static string PathName => Path.Combine(Application.persistentDataPath, "undergrid-run.gz");
         internal static WorldOptions Options { get; private set; }
         private static Snapshot _pending;
@@ -60,9 +60,9 @@ namespace Undergrid.Expedition
         internal sealed class Body
         {
             public Vector2 position, velocity;
-            public float rotation, spin, scale, extent, angle, variation;
-            public int profile, layoutSeed;
-            public bool sample, fragment;
+            public float rotation, spin, scale, extent, angle, variation, surveyExtent;
+            public int profile, layoutSeed, kind;
+            public bool sample, fragment, debris, tunnels;
             public int[] cells, excavated, support;
             public float[] diameters;
         }

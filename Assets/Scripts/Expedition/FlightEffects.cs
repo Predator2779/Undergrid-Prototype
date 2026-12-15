@@ -96,11 +96,11 @@ namespace Undergrid.Expedition
             view.sortingOrder = 32;
             var body = view.gameObject.AddComponent<Rigidbody2D>();
             body.gravityScale = 0;
-            body.mass = 0.035f;
+            body.mass = 0.012f;
             body.linearDamping = 2.2f;
             body.angularDamping = 1.1f;
             body.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
-            body.linearVelocity = drift + (miner - center).normalized * 1.45f + Random.insideUnitCircle * 0.32f;
+            body.linearVelocity = drift + (miner - center).normalized * 0.95f + Random.insideUnitCircle * 0.23f;
             body.angularVelocity = Random.Range(-230f, 230f);
             var collider = view.gameObject.AddComponent<CircleCollider2D>();
             collider.radius = Mathf.Max(bounds.size.x, bounds.size.y) * 0.22f;

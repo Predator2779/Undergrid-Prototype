@@ -17,6 +17,14 @@ namespace Undergrid.Expedition
             (0, 1), (1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1)
         };
         private readonly Mesh _mesh;
+        private readonly List<Vector3> _vertices = new();
+        private readonly List<int> _triangles = new();
+        private readonly List<Color32> _colors = new();
+        private readonly List<Vector4> _shell = new();
+        private readonly List<Vector2> _centers = new();
+        private readonly List<Vector2> _faces = new();
+        private readonly Dictionary<Vector2Int, Vector2Int> _edges = new();
+        private readonly HashSet<RockCell> _exposed = new();
         private readonly PolygonCollider2D _collider;
         private readonly List<SurfaceContour> _contours = new();
 
@@ -99,14 +107,22 @@ namespace Undergrid.Expedition
             var slots = body.Slots;
             var excavated = body.Excavated;
             HexLayout layout = body.Layout;
-            var vertices = new List<Vector3>(cells.Count * 7);
-            var triangles = new List<int>(cells.Count * 18);
-            var colors = new List<Color32>(cells.Count * 7);
-            var shell = new List<Vector4>(cells.Count * 7);
-            var centers = new List<Vector2>(cells.Count * 7);
-            var faces = new List<Vector2>(cells.Count * 7);
-            var edges = new Dictionary<Vector2Int, Vector2Int>();
-            var exposed = new HashSet<RockCell>();
+            var vertices = _vertices;
+            var triangles = _triangles;
+            var colors = _colors;
+            var shell = _shell;
+            var centers = _centers;
+            var faces = _faces;
+            var edges = _edges;
+            var exposed = _exposed;
+            vertices.Clear();
+            triangles.Clear();
+            colors.Clear();
+            shell.Clear();
+            centers.Clear();
+            faces.Clear();
+            edges.Clear();
+            exposed.Clear();
 
             void AddFace(Vector2Int key, Vector2 center, float diameter, Color32 tint, Vector4 data)
             {
@@ -149,7 +165,8 @@ namespace Undergrid.Expedition
             {
                 var key = cell.Key;
                 bool boundary = exposed.Contains(cell);
-                float clue = cell.Fracture ? 1f :
+                bool plating = body.Kind == CelestialKind.AlienBase && cell.Material.Id == "iron" && boundary;
+                float clue = cell.Fracture || plating ? 1f :
                     boundary && cell.Material.Value > 0 && (key.q - 3 * key.r) % 9 == 0 ? 0.38f : 0f;
                 float grain = Mathf.PerlinNoise(key.q * 0.72f + 50, key.r * 0.56f + 20);
                 AddFace(HexLayout.KeyCenter(key), cell.Center, cell.Diameter, cell.Tint,

@@ -5,8 +5,8 @@ namespace Undergrid.Expedition
     /// <summary>Хранит карту вскрытой породы и последний импульс сканера в координатах тела.</summary>
     internal sealed class AsteroidSurvey
     {
-        private const int Resolution = 256;
-        private const float Extent = 40f;
+        internal float Extent { get; }
+        private readonly int _resolution;
         private const float DigRadius = 0.78f;
         private const float DigFeather = 0.31f;
         private const float GrowTime = 0.36f;
@@ -22,9 +22,12 @@ namespace Undergrid.Expedition
 
         internal Material Material { get; }
 
-        internal AsteroidSurvey(Shader shader, AsteroidSurvey source)
+        internal AsteroidSurvey(Shader shader, AsteroidSurvey source, float extent)
         {
+            Extent = source?.Extent ?? Mathf.Max(40f, extent);
+            _resolution = Extent > 100f ? 512 : 256;
             Material = new Material(shader);
+            Material.SetFloat("_ExcavationExtent", Extent);
             if (source == null) return;
             if (source._mask) AllocateMask(source._mask);
             _scanCenter = source._scanCenter;
@@ -35,12 +38,12 @@ namespace Undergrid.Expedition
 
         private void AllocateMask(Texture2D source = null)
         {
-            _mask = new Texture2D(Resolution, Resolution, TextureFormat.RGBA32, false, true)
+            _mask = new Texture2D(_resolution, _resolution, TextureFormat.RGBA32, false, true)
             {
                 filterMode = FilterMode.Bilinear,
                 wrapMode = TextureWrapMode.Clamp
             };
-            _mask.SetPixels32(source ? source.GetPixels32() : new Color32[Resolution * Resolution]);
+            _mask.SetPixels32(source ? source.GetPixels32() : new Color32[_resolution * _resolution]);
             _mask.Apply(false);
             Material.SetTexture(Excavation, _mask);
         }
@@ -48,12 +51,12 @@ namespace Undergrid.Expedition
         internal void MarkExcavation(Vector2 center)
         {
             if (!_mask) AllocateMask();
-            const float pixelsPerUnit = Resolution / Extent;
-            Vector2 pixel = (center / Extent + Vector2.one * 0.5f) * Resolution - Vector2.one * 0.5f;
+            float pixelsPerUnit = _resolution / Extent;
+            Vector2 pixel = (center / Extent + Vector2.one * 0.5f) * _resolution - Vector2.one * 0.5f;
             int xMin = Mathf.Max(0, Mathf.FloorToInt(pixel.x - DigRadius * pixelsPerUnit));
-            int xMax = Mathf.Min(Resolution - 1, Mathf.CeilToInt(pixel.x + DigRadius * pixelsPerUnit));
+            int xMax = Mathf.Min(_resolution - 1, Mathf.CeilToInt(pixel.x + DigRadius * pixelsPerUnit));
             int yMin = Mathf.Max(0, Mathf.FloorToInt(pixel.y - DigRadius * pixelsPerUnit));
-            int yMax = Mathf.Min(Resolution - 1, Mathf.CeilToInt(pixel.y + DigRadius * pixelsPerUnit));
+            int yMax = Mathf.Min(_resolution - 1, Mathf.CeilToInt(pixel.y + DigRadius * pixelsPerUnit));
 
             for (int y = yMin; y <= yMax; y++)
             for (int x = xMin; x <= xMax; x++)
