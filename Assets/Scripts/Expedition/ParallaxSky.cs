@@ -2,49 +2,49 @@ using UnityEngine;
 
 namespace Undergrid.Expedition
 {
-    /// <summary>Переиспользует девять спрайтов звёзд вокруг камеры по всему сектору.</summary>
+    /// <summary>Показывает непрерывное звёздное поле в мировых координатах за пределами сектора.</summary>
     internal sealed class ParallaxSky
     {
-        private readonly Transform _root;
-        private readonly float _width;
-        private readonly float _height;
-        private readonly Transform[] _tiles = new Transform[9];
+        private readonly GameObject _view;
+        private readonly Mesh _mesh;
+        private readonly Material _material;
 
-        internal ParallaxSky(Transform host, SpriteRenderer source)
+        internal ParallaxSky(Transform host, SpriteRenderer source, Shader shader)
         {
-            if (!source || !source.sprite) return;
-            source.enabled = false;
-            _root = new GameObject("Звёздный параллакс").transform;
-            _root.SetParent(host, false);
-            Vector2 size = source.sprite.bounds.size;
-            _width = 124f;
-            _height = Mathf.Max(93f, _width * size.y / size.x);
-            for (int i = 0; i < _tiles.Length; i++)
+            if (!shader) return;
+            if (source) source.enabled = false;
+            _view = new GameObject("Космический фон");
+            _view.transform.SetParent(host, false);
+            _view.transform.position = new Vector3(0, 0, 5);
+            // Половины ширины хватает для сектора радиусом 1280 м и максимального зума.
+            const float edge = 2048f;
+            _mesh = new Mesh { name = "Полотно космоса" };
+            _mesh.vertices = new[]
             {
-                var tile = new GameObject("Звёзды").AddComponent<SpriteRenderer>();
-                tile.transform.SetParent(_root, false);
-                tile.transform.localScale = new Vector3(_width / size.x, _height / size.y, 1);
-                tile.sprite = source.sprite;
-                tile.color = source.color;
-                tile.sharedMaterial = source.sharedMaterial;
-                tile.sortingOrder = source.sortingOrder;
-                _tiles[i] = tile.transform;
-            }
+                new Vector3(-edge, -edge), new Vector3(-edge, edge),
+                new Vector3(edge, edge), new Vector3(edge, -edge)
+            };
+            _mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            _mesh.RecalculateBounds();
+            _view.AddComponent<MeshFilter>().sharedMesh = _mesh;
+            var renderer = _view.AddComponent<MeshRenderer>();
+            _material = new Material(shader);
+            renderer.sharedMaterial = _material;
+            renderer.sortingOrder = -20;
         }
 
         internal void Follow(Camera camera)
         {
-            if (!_root) return;
-            Vector2 center = camera.transform.position;
-            float x = center.x - Mathf.Repeat(center.x * 0.18f + _width / 2, _width) + _width / 2;
-            float y = center.y - Mathf.Repeat(center.y * 0.18f + _height / 2, _height) + _height / 2;
-            for (int i = 0; i < _tiles.Length; i++)
-                _tiles[i].position = new Vector3(x + (i % 3 - 1) * _width, y + (i / 3 - 1) * _height, 2);
+            if (!_view) return;
+            Vector3 center = camera.transform.position;
+            _view.transform.position = new Vector3(center.x, center.y, 5);
         }
 
         internal void Release()
         {
-            if (_root) Object.Destroy(_root.gameObject);
+            Object.Destroy(_view);
+            Object.Destroy(_mesh);
+            Object.Destroy(_material);
         }
     }
 }

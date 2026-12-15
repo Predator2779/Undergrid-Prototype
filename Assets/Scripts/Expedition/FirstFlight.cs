@@ -175,7 +175,7 @@ namespace Undergrid.Expedition
             _effects = new FlightEffects(transform, _miner, _cableMaterial);
             _ship.interpolation = _miner.interpolation = RigidbodyInterpolation2D.Interpolate;
             _parking.ParkAtStation(_port.Dock);
-            _sky = new ParallaxSky(transform, _starTile);
+            _sky = new ParallaxSky(transform, _starTile, _skyShader);
             if (_ambient)
             {
                 _music = gameObject.AddComponent<AudioSource>();

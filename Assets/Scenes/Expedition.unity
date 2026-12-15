@@ -249,6 +249,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _starTile: {fileID: 1872196549}
+  _skyShader: {fileID: 4800000, guid: c387ab579f204526812df54d40a960e5, type: 3}
   _ambient: {fileID: 8300000, guid: 2280311a20ac70c45861d21d0c741dad, type: 3}
   _ship: {fileID: 1689069910}
   _carrierCutaway: {fileID: 21300000, guid: 919edd39aae344ec8d891312eb23acbf, type: 3}
