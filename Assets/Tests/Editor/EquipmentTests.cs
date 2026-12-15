@@ -46,6 +46,26 @@ namespace Undergrid.Tests
         }
 
         [Test]
+        public void CrystalOrderCountsOnlySoldCrystalsAcrossSaveAndReload()
+        {
+            var cargo = new Sortie(10, 50);
+            var amethyst = new CargoKind("amethyst", "Аметист", 17);
+            var copper = new CargoKind("copper", "Медь", 6);
+            cargo.RestoreState(21, 100, true, unitsSold: 3, crystalsSold: 2);
+            cargo.RestoreStack(Sortie.Place.Hold, amethyst, 4);
+            cargo.RestoreStack(Sortie.Place.Hold, copper, 2);
+
+            Assert.IsTrue(cargo.Move(Sortie.Place.Hold, Sortie.Place.Warehouse, amethyst, 4));
+            Assert.AreEqual(2, cargo.CrystalUnitsSold);
+            Assert.AreEqual(0, cargo.Sell(Sortie.Place.Warehouse, amethyst, 5));
+            cargo.Sell(Sortie.Place.Hold, copper, 2);
+            cargo.Sell(Sortie.Place.Warehouse, amethyst, 4);
+
+            Assert.AreEqual(6, cargo.CrystalUnitsSold);
+            Assert.AreEqual(9, cargo.UnitsSold);
+        }
+
+        [Test]
         public void DeathReturnsOnlyBackpackCargoToTheWorld()
         {
             var cargo = new Sortie(4, 12);

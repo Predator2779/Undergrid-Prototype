@@ -82,6 +82,8 @@ namespace Undergrid.Expedition
         {
             ResetSelection();
             _holdOnly = false;
+            _tab = 0;
+            _source = (int)Sortie.Place.Hold;
             _cargo = cargo;
             _contract = contract;
             _baseCapacity = capacity;
@@ -376,9 +378,11 @@ namespace Undergrid.Expedition
                 _contract.Completed ? $"Образец принят. Выплачено {_contract.Reward} кр."
                 : $"Целый образец · {_sampleMass:0.#} т     Награда · {_contract.Reward} кр.", 22, Primary);
             Text(panel, new Rect(0.06f, 0.39f, 0.88f, 0.17f),
-                _contract.Reinforced
-                    ? $"Трос установлен · до {_reinforcedCapacity:0.#} т. Ищите К-17 по отметке К на компасе."
-                    : $"Грузоподъёмность  {_baseCapacity:0.#} → {_reinforcedCapacity:0.#} т. Для оплаты продайте руду.",
+                _contract.Completed
+                    ? "Новый контракт открыт в журнале заданий (J)."
+                    : _contract.Reinforced
+                        ? $"Трос установлен · до {_reinforcedCapacity:0.#} т. Следуйте к метке К-17 у края экрана."
+                        : $"Грузоподъёмность  {_baseCapacity:0.#} → {_reinforcedCapacity:0.#} т. Для оплаты продайте руду.",
                 19, Secondary);
 
             if (!_contract.Reinforced)

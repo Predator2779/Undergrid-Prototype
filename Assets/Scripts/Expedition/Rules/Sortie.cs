@@ -39,6 +39,7 @@ namespace Undergrid.Expedition
         public const int ExpeditionWarehouse = 160;
         public int Credits { get; private set; }
         public int UnitsSold { get; private set; }
+        public int CrystalUnitsSold { get; private set; }
         public int CargoValue => Value(_pack) + Value(_hold);
         public float Charge { get; private set; } = 100;
         public bool OnBoard { get; private set; } = true;
@@ -133,7 +134,7 @@ namespace Undergrid.Expedition
         public int Sell(Place from, CargoKind kind, int count)
         {
             if (count <= 0 || !Take(Storage(from), kind, count)) return 0;
-            UnitsSold += count;
+            RecordSale(kind, count);
             int payment = kind.Value * count;
             Credits += payment;
             return payment;
@@ -150,10 +151,11 @@ namespace Undergrid.Expedition
         }
 
         /// <summary>Применяет состояние ранца и баланс из сохранённого рейса.</summary>
-        public void RestoreState(int credits, float charge, bool onBoard, int unitsSold = 0)
+        public void RestoreState(int credits, float charge, bool onBoard, int unitsSold = 0, int crystalsSold = 0)
         {
             Credits = Math.Max(0, credits);
             UnitsSold = Math.Max(0, unitsSold);
+            CrystalUnitsSold = Math.Clamp(crystalsSold, 0, UnitsSold);
             Charge = Math.Clamp(charge, 0, 100);
             OnBoard = onBoard;
         }
@@ -196,11 +198,17 @@ namespace Undergrid.Expedition
         public int Sell(bool atStation, int deliveredValue = 0)
         {
             if (!OnBoard || !atStation || deliveredValue < 0) return 0;
-            UnitsSold += HoldCount;
+            foreach (var stack in _hold) RecordSale(stack.Key, stack.Value);
             int payment = Value(_hold) + deliveredValue;
             Credits += payment;
             _hold.Clear();
             return payment;
+        }
+
+        private void RecordSale(CargoKind kind, int count)
+        {
+            UnitsSold += count;
+            if (kind.Id is "amethyst" or "crystal") CrystalUnitsSold += count;
         }
 
         private Dictionary<CargoKind, int> Storage(Place place) => place switch

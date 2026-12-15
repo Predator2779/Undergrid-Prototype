@@ -59,7 +59,8 @@ namespace Undergrid.Expedition
             public float oxygen;
             public float hull = 100;
             public Vector2 stationPosition, stationVelocity;
-            public int journal, mined, sold, recovered;
+            public int journal, mined, sold, recovered, crystalsSold;
+            public bool surveyedCrystalloid;
             public bool hasStationPose;
             public Vector2 shipPosition, shipVelocity, minerPosition, minerVelocity;
             public float shipAngle, minerAngle;

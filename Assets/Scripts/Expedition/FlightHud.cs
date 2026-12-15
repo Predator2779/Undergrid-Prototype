@@ -45,6 +45,8 @@ namespace Undergrid.Expedition
             if (_flight.RecoveryBeacon is Vector2 recovery) EdgeBeacon(recovery, "Приёмка", Amber, bounds, width, height);
             else if (_flight.Contract.Reinforced && _flight.SampleBeacon is Vector2 sample)
                 EdgeBeacon(sample, "К-17", Amber, bounds, width, height);
+            else if (_flight.CrystalBeacon is Vector2 crystal)
+                EdgeBeacon(crystal, "Кристаллоид", Ice, bounds, width, height);
             if (_flight.InsideCarrier) DrawCarrierLabels(width, height, scale);
             DrawPrompt(width, height);
             DrawPointer(cargo, width, height, scale);

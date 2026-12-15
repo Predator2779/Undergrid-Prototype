@@ -447,12 +447,12 @@ namespace Undergrid.Expedition
             return AsteroidGeometry.Pick(body, body.transform.InverseTransformPoint(point));
         }
 
-        internal bool TryScan(Vector2 origin, Vector2 aim, float reach, float radius, float duration)
+        internal Asteroid TryScan(Vector2 origin, Vector2 aim, float reach, float radius, float duration)
         {
             var hit = Physics2D.Raycast(origin, aim - origin, reach, RockMask);
-            if (!hit.rigidbody || !hit.rigidbody.TryGetComponent(out Asteroid body)) return false;
+            if (!hit.rigidbody || !hit.rigidbody.TryGetComponent(out Asteroid body)) return null;
             body.Survey.Pulse(body.transform.InverseTransformPoint(hit.point), radius, duration);
-            return true;
+            return body;
         }
 
         internal float MassOf(RockCell cell)

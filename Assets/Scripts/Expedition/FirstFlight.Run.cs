@@ -58,6 +58,7 @@ namespace Undergrid.Expedition
                 credits = Cargo.Credits, charge = Cargo.Charge, oxygen = _oxygen, fuel = Fuel,
                 warehouseCapacity = Cargo.WarehouseSize, upgrades = Contract.GearMask,
                 journal = _journal, mined = _mined, sold = Cargo.UnitsSold, recovered = _recovered,
+                crystalsSold = Cargo.CrystalUnitsSold, surveyedCrystalloid = _surveyedCrystalloid,
                 reinforced = Contract.Reinforced, completed = Contract.Completed, emergencyUsed = _emergencyUsed,
                 docked = _parking.AtStation, support = asteroid, tow = _field.IndexOf(Tow),
                 towAnchor = _cable.Anchor, towLength = _cable.Length,
@@ -79,7 +80,8 @@ namespace Undergrid.Expedition
             _journal = saved.journal;
             _mined = saved.mined;
             _recovered = saved.recovered;
-            Cargo.RestoreState(saved.credits, saved.charge, saved.mode is 0 or 1, saved.sold);
+            _surveyedCrystalloid = saved.surveyedCrystalloid;
+            Cargo.RestoreState(saved.credits, saved.charge, saved.mode is 0 or 1, saved.sold, saved.crystalsSold);
             foreach (RunArchive.Stack stack in saved.stacks)
                 Cargo.RestoreStack((Sortie.Place)stack.place, new CargoKind(stack.id, stack.name, stack.value), stack.count);
             Contract.Restore(saved.reinforced, saved.completed, saved.upgrades);

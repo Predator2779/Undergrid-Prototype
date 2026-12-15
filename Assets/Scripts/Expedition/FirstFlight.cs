@@ -119,7 +119,7 @@ namespace Undergrid.Expedition
             {
                 if (Contract.Completed) return $"Контракт закрыт · +{Contract.Reward} кр.";
                 if (Tow && Tow.IsContractSample) return "К-17 на тросе · доставьте и сдайте на платформе";
-                if (Contract.Reinforced) return "К-17 · зацепите образец на отметке К";
+                if (Contract.Reinforced) return "К-17 · зацепите образец по метке у края экрана";
                 if (Cargo.Credits >= Contract.UpgradePrice) return "К-17 · купите усиленный трос в терминале";
                 return $"К-17 · продайте руду и заработайте {Contract.UpgradePrice} кр.";
             }
@@ -157,7 +157,7 @@ namespace Undergrid.Expedition
         private void Awake()
         {
             _runMenu = new RunMenu(transform, SaveRun);
-            _port = new StationPort(_station, _field.gameObject.layer, () => _effects?.Play(FlightSounds.Cue.Pickup));
+            _port = new StationPort(_station, _field.gameObject.layer, OnTerminalOperation);
             Cargo = new Sortie(_packSize, _holdSize, Sortie.ExpeditionWarehouse);
             Contract = new RecoveryContract(_reinforcementPrice, _sampleReward);
             _motor = new ProspectorMotor(_miner, _field);
@@ -248,16 +248,7 @@ namespace Undergrid.Expedition
             if (IsPiloting && direction.x != 0) _shipSprite.flipX = direction.x < 0;
             if (Input.GetKeyDown(KeyCode.T)) ToggleTow(aim);
             if (Input.GetKeyDown(KeyCode.G) && IsPiloting && Tow) UnloadTow();
-            if (Input.GetKeyDown(KeyCode.C))
-            {
-                bool scanned = _field.TryScan(Pilot.position, aim, _scanReach, _scanRadius, _scanDuration);
-                if (scanned)
-                {
-                    _effects.Pulse(Pilot.position, FlightEffects.ScanColor, 0.85f);
-                    _effects.Play(FlightSounds.Cue.Scan);
-                }
-                Notify(scanned ? $"Сканирование · {_scanDuration:0.#} с" : "Наведите сканер на астероид поблизости");
-            }
+            if (Input.GetKeyDown(KeyCode.C)) Scan(aim);
             Step(direction, aim, Input.GetKeyDown(KeyCode.F), Input.GetMouseButton(0), Time.deltaTime);
             string picked = _effects.Collect(Cargo,
                 _pickupRadius * (Contract.HasGear(RecoveryContract.Gear.Magnet) ? 1.65f : 1f));
@@ -266,6 +257,26 @@ namespace Undergrid.Expedition
                 _pickup = picked;
                 _pickupUntil = Time.time + 2.4f;
             }
+        }
+
+        private void Scan(Vector2 aim)
+        {
+            Asteroid scanned = _field.TryScan(Pilot.position, aim, _scanReach, _scanRadius, _scanDuration);
+            if (!scanned)
+            {
+                Notify("Наведите сканер на астероид поблизости");
+                return;
+            }
+            _effects.Pulse(Pilot.position, FlightEffects.ScanColor, 0.85f);
+            _effects.Play(FlightSounds.Cue.Scan);
+            Notify($"Сканирование · {_scanDuration:0.#} с");
+            RecordCrystalSurvey(scanned);
+        }
+
+        private void OnTerminalOperation()
+        {
+            _effects.Play(FlightSounds.Cue.Pickup);
+            UpdateAssignments();
         }
 
         private void UpdateZoom(float scroll)
@@ -696,7 +707,8 @@ namespace Undergrid.Expedition
             Contract.TryComplete(Cargo);
             _effects.Pulse(_ship.position, FlightEffects.SaleColor, 3f);
             _effects.Play(FlightSounds.Cue.Pickup);
-            Notify("К-17 принят. Контракт выполнен");
+            Notify("К-17 принят. Новый контракт в журнале (J)");
+            SaveRun();
         }
 
         private void Board(string message)
