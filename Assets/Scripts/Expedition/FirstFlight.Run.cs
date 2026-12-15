@@ -72,7 +72,7 @@ namespace Undergrid.Expedition
 
         private void RestoreRun(RunArchive.Snapshot saved)
         {
-            _field.RestoreBodies(saved.bodies);
+            _field.RestoreBodies(saved.bodies, saved.version);
             Cargo = new Sortie(_packSize, _holdSize, Mathf.Max(1, saved.warehouseCapacity));
             Cargo.RestoreState(saved.credits, saved.charge, saved.mode is 0 or 1);
             foreach (RunArchive.Stack stack in saved.stacks)

@@ -12,6 +12,7 @@ namespace Undergrid.Expedition
         private const float GrowTime = 0.36f;
         private const float FadeTime = 1.1f;
         private static readonly int Excavation = Shader.PropertyToID("_Excavation");
+        private static readonly int Tool = Shader.PropertyToID("_Tool");
         private static readonly int Scan = Shader.PropertyToID("_Scan");
         private Texture2D _mask;
         private Vector2 _scanCenter;
@@ -83,6 +84,9 @@ namespace Undergrid.Expedition
             float distance = _scanRadius * Mathf.SmoothStep(0, 1, Mathf.Clamp01(age / GrowTime));
             return _scanEnd - Time.time > 0.45f && (local - _scanCenter).sqrMagnitude <= distance * distance;
         }
+
+        internal void ShowTool(Vector2 center, float progress) =>
+            Material.SetVector(Tool, new Vector4(center.x, center.y, progress, 0));
 
         internal void Draw()
         {

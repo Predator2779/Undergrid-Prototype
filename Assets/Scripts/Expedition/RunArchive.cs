@@ -10,7 +10,7 @@ namespace Undergrid.Expedition
     /// <summary>Хранит параметры генерации и один снимок текущего мира между сессиями.</summary>
     internal static class RunArchive
     {
-        private const int Version = 1;
+        private const int Version = 2;
         private static string PathName => Path.Combine(Application.persistentDataPath, "undergrid-run.gz");
         internal static WorldOptions Options { get; private set; }
         private static Snapshot _pending;
@@ -60,7 +60,7 @@ namespace Undergrid.Expedition
         internal sealed class Body
         {
             public Vector2 position, velocity;
-            public float rotation, spin, scale;
+            public float rotation, spin, scale, extent, angle, variation;
             public int profile;
             public bool sample, fragment;
             public int[] cells, excavated;
@@ -109,7 +109,7 @@ namespace Undergrid.Expedition
                 using var stream = new GZipStream(file, CompressionMode.Decompress);
                 using var reader = new StreamReader(stream);
                 snapshot = JsonUtility.FromJson<Snapshot>(reader.ReadToEnd());
-                return snapshot != null && snapshot.version == Version && snapshot.options != null &&
+                return snapshot != null && snapshot.version is >= 1 and <= Version && snapshot.options != null &&
                     snapshot.bodies != null && snapshot.stacks != null;
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)

@@ -87,8 +87,6 @@ namespace Undergrid.Expedition
         private float _pickupRadius = 0.43f;
         [SerializeField, Min(0.1f), Tooltip("Дальность захвата опоры от края корпуса, м")]
         private float _parkingReach = 2.8f;
-        private readonly List<(Vector2 point, Vector2 velocity)> _mined = new(16);
-        private readonly List<RockCell> _minedCells = new(16);
         private RockCell _target;
         private RockCell _aimCell;
         private StationPort _port;
@@ -272,7 +270,7 @@ namespace Undergrid.Expedition
 
             RockCell target = _field.CellUnderPointer(point) ?? (!Cargo.OnBoard ? _aimCell : null);
             if (target == null || !target.Active) return;
-            Vector2 cell = AsteroidGeometry.CellCenter(target.Key, target.Owner.CellScale);
+            Vector2 cell = target.Center;
             HoverLabel = target.Owner.IsContractSample ? target.Owner.DisplayName : target.Owner.Survey.IsVisible(cell)
                 ? target.Material.Value > 0 ? CargoType(target.Material).Name : "Каменная порода"
                 : target.Owner.DisplayName;
@@ -663,7 +661,7 @@ namespace Undergrid.Expedition
 
         private void Mine(RockCell cell, float seconds)
         {
-            if (cell == null || !cell.SameBlock(_target)) CancelDig();
+            if (cell != _target) CancelDig();
             if (cell == null || !cell.Active) return;
             if (cell.Owner.IsContractSample)
             {
@@ -692,26 +690,16 @@ namespace Undergrid.Expedition
             int bodyCount = _field.Bodies.Count;
             Vector2 center = cell.Owner.WorldCenter(cell);
             var body = cell.Owner.Body;
-            Vector3 scale = Vector3.one * cell.Owner.CellScale;
-            _mined.Clear();
-            cell.GetBlock(_minedCells);
-            foreach (RockCell part in _minedCells)
-            {
-                if (!part.Active) continue;
-                Vector2 point = part.Owner.WorldCenter(part);
-                _mined.Add((point, body.GetPointVelocity(point)));
-            }
+            Vector3 scale = Vector3.one * cell.Diameter;
+            Vector2 velocity = body.GetPointVelocity(center);
             if (_field.TryExtract(cell, Cargo))
             {
                 Color tint = _field.OreTint(material);
                 if (material.Value > 0)
                 {
                     Physics2D.SyncTransforms();
-                    foreach (var piece in _mined)
-                    {
-                        Vector2 point = DropExit(piece.point);
-                        _effects.Drop(tint, scale, point, piece.velocity, _miner.position, CargoType(material));
-                    }
+                    Vector2 point = DropExit(center);
+                    _effects.Drop(tint, scale, point, velocity, _miner.position, CargoType(material));
                 }
                 bool split = _field.Bodies.Count > bodyCount;
                 float size = split ? 0.95f : 0.36f;

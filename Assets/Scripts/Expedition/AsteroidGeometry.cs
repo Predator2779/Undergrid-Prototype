@@ -8,7 +8,7 @@ namespace Undergrid.Expedition
     /// <summary>Строит общую сетку и физический контур по данным одного астероида.</summary>
     internal sealed class AsteroidGeometry
     {
-        private static readonly Vector2Int[] Corners =
+        internal static readonly Vector2Int[] Corners =
         {
             new(0, 2), new(1, 1), new(1, -1), new(0, -2), new(-1, -1), new(-1, 1)
         };
@@ -16,8 +16,6 @@ namespace Undergrid.Expedition
         {
             (0, 1), (1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1)
         };
-        private const float HalfWidth = 0.4330127f;
-        private const float QuarterHeight = 0.25f;
         private readonly Mesh _mesh;
         private readonly PolygonCollider2D _collider;
 
@@ -31,81 +29,67 @@ namespace Undergrid.Expedition
             renderer.sortingOrder = 0;
         }
 
-        internal static Vector2 CellCenter((int q, int r) key, float scale) => ToLocal(KeyCenter(key), scale);
-
-        private static Vector2Int KeyCenter((int q, int r) key) => new(2 * key.q + key.r, 3 * key.r);
-
-        private static Vector2 ToLocal(Vector2Int point, float scale) =>
-            new(point.x * HalfWidth * scale, point.y * QuarterHeight * scale);
-
-        internal static bool TryPick(Dictionary<(int q, int r), RockCell> cells, Vector2 local, float scale,
-            out RockCell cell)
+        internal static RockCell Pick(Asteroid body, Vector2 local)
         {
-            float r = local.y / (3 * QuarterHeight * scale);
-            float q = (local.x / (HalfWidth * scale) - r) * 0.5f;
-            int iq = Mathf.RoundToInt(q);
-            int ir = Mathf.RoundToInt(r);
-            cell = null;
-            float best = float.PositiveInfinity;
-            for (int y = ir - 1; y <= ir + 1; y++)
-            for (int x = iq - 1; x <= iq + 1; x++)
+            (int q, int r) = body.Layout.NearestKey(local);
+            for (int y = r - 1; y <= r + 1; y++)
+            for (int x = q - 1; x <= q + 1; x++)
             {
-                if (!cells.TryGetValue((x, y), out RockCell candidate)) continue;
-                float squared = (CellCenter((x, y), scale) - local).sqrMagnitude;
-                if (squared >= best) continue;
-                best = squared;
-                cell = candidate;
+                if (body.Cells.TryGetValue((x, y), out RockCell cell) && cell.Contains(local))
+                    return cell;
             }
-            return cell != null;
+            return null;
         }
 
-        internal void Rebuild(Dictionary<(int q, int r), RockCell> cells, HashSet<(int q, int r)> excavated, float scale, int backingGap)
+        internal void Rebuild(Dictionary<(int q, int r), RockCell> cells, HashSet<(int q, int r)> excavated,
+            HexLayout layout, int backingGap)
         {
-            var vertices = new List<Vector3>(cells.Count * 6);
-            var triangles = new List<int>(cells.Count * 12);
-            var colors = new List<Color32>(cells.Count * 6);
-            var shell = new List<Vector4>(cells.Count * 6);
-            var centers = new List<Vector2>(cells.Count * 6);
-            var seams = new List<Vector2>(cells.Count * 6);
+            var vertices = new List<Vector3>(cells.Count * 7);
+            var triangles = new List<int>(cells.Count * 18);
+            var colors = new List<Color32>(cells.Count * 7);
+            var shell = new List<Vector4>(cells.Count * 7);
+            var centers = new List<Vector2>(cells.Count * 7);
+            var faces = new List<Vector2>(cells.Count * 7);
             var edges = new Dictionary<Vector2Int, Vector2Int>();
-            foreach (var pair in cells)
+
+            void AddFace(Vector2Int key, Vector2 center, Color32 tint, Vector4 data)
             {
-                var key = pair.Key;
-                Vector2Int center = KeyCenter(key);
                 int start = vertices.Count;
-                bool boundary = false;
-                int openSeams = 0;
+                vertices.Add(center);
+                colors.Add(tint);
+                shell.Add(data);
+                centers.Add(center);
+                faces.Add(Vector2.zero);
                 for (int i = 0; i < Corners.Length; i++)
                 {
-                    Vector2Int from = center + Corners[i];
-                    vertices.Add(ToLocal(from, scale));
-                    colors.Add(pair.Value.Tint);
-                    var neighbor = Neighbors[i];
-                    if (!cells.TryGetValue((key.q + neighbor.q, key.r + neighbor.r), out RockCell adjacent))
-                    {
-                        edges.Add(from, center + Corners[(i + 1) % Corners.Length]);
-                        boundary = true;
-                    }
-                    else if (pair.Value.Block != null && pair.Value.Block == adjacent.Block)
-                        openSeams |= 1 << i;
-                }
-                float clue = pair.Value.Fracture ? 1f :
-                    boundary && pair.Value.Material.Value > 0 && (key.q - 3 * key.r) % 9 == 0 ? 0.38f : 0f;
-                var grainKey = pair.Value.Block == null ? key : pair.Value.Block[0].Key;
-                float grain = Mathf.PerlinNoise(grainKey.q * 0.72f + 50, grainKey.r * 0.56f + 20);
-                Vector2 localCenter = ToLocal(center, scale);
-                for (int i = 0; i < Corners.Length; i++)
-                {
-                    shell.Add(new Vector4(clue, boundary ? 1 : 0, 0, grain));
-                    centers.Add(localCenter);
-                    seams.Add(new Vector2(openSeams, 0));
-                }
-                for (int i = 1; i < 5; i++)
-                {
+                    Vector2Int corner = Corners[i];
+                    vertices.Add(layout.Point(key + corner));
+                    colors.Add(tint);
+                    shell.Add(data);
+                    centers.Add(center);
+                    faces.Add(new Vector2(corner.x * HexLayout.HalfWidth, corner.y * HexLayout.QuarterHeight));
                     triangles.Add(start);
-                    triangles.Add(start + i);
-                    triangles.Add(start + i + 1);
+                    triangles.Add(start + 1 + i);
+                    triangles.Add(start + 1 + (i + 1) % Corners.Length);
                 }
+            }
+
+            foreach (RockCell cell in cells.Values)
+            {
+                var key = cell.Key;
+                Vector2Int center = HexLayout.KeyCenter(key);
+                bool boundary = false;
+                for (int i = 0; i < Corners.Length; i++)
+                {
+                    var neighbor = Neighbors[i];
+                    if (cells.ContainsKey((key.q + neighbor.q, key.r + neighbor.r))) continue;
+                    edges.Add(center + Corners[i], center + Corners[(i + 1) % Corners.Length]);
+                    boundary = true;
+                }
+                float clue = cell.Fracture ? 1f :
+                    boundary && cell.Material.Value > 0 && (key.q - 3 * key.r) % 9 == 0 ? 0.38f : 0f;
+                float grain = Mathf.PerlinNoise(key.q * 0.72f + 50, key.r * 0.56f + 20);
+                AddFace(center, cell.Center, cell.Tint, new Vector4(clue, boundary ? 1 : 0, 0, grain));
             }
 
             System.Predicate<(int q, int r)> isSolid = cells.ContainsKey;
@@ -114,23 +98,8 @@ namespace Undergrid.Expedition
             foreach (var key in excavated)
             {
                 if (!HexConnectivity.SupportsBacking(key, isSolid, wasExcavated, backingGap)) continue;
-
-                int start = vertices.Count;
-                Vector2Int center = KeyCenter(key);
-                for (int i = 0; i < Corners.Length; i++)
-                {
-                    vertices.Add(ToLocal(center + Corners[i], scale));
-                    colors.Add(new Color32(0, 0, 0, 255));
-                    shell.Add(new Vector4(0, 0, 1, 0.5f));
-                    centers.Add(ToLocal(center, scale));
-                    seams.Add(Vector2.zero);
-                }
-                for (int i = 1; i < 5; i++)
-                {
-                    triangles.Add(start);
-                    triangles.Add(start + i);
-                    triangles.Add(start + i + 1);
-                }
+                AddFace(HexLayout.KeyCenter(key), layout.Center(key), new Color32(0, 0, 0, 255),
+                    new Vector4(0, 0, 1, 0.5f));
             }
 
             _mesh.Clear();
@@ -139,12 +108,12 @@ namespace Undergrid.Expedition
             _mesh.SetColors(colors);
             _mesh.SetUVs(0, shell);
             _mesh.SetUVs(1, centers);
-            _mesh.SetUVs(2, seams);
+            _mesh.SetUVs(2, faces);
             _mesh.SetTriangles(triangles, 0, true);
-            UpdateOutlines(edges, scale);
+            UpdateOutlines(edges, layout);
         }
 
-        private void UpdateOutlines(Dictionary<Vector2Int, Vector2Int> edges, float scale)
+        private void UpdateOutlines(Dictionary<Vector2Int, Vector2Int> edges, HexLayout layout)
         {
             var paths = new List<List<Vector2>>();
             while (edges.Count > 0)
@@ -153,10 +122,10 @@ namespace Undergrid.Expedition
                 if (!enumerator.MoveNext()) break;
                 Vector2Int start = enumerator.Current;
                 Vector2Int point = start;
-                var path = new List<Vector2> { ToLocal(start, scale) };
+                var path = new List<Vector2> { layout.Point(start) };
                 while (edges.Remove(point, out Vector2Int next))
                 {
-                    path.Add(ToLocal(next, scale));
+                    path.Add(layout.Point(next));
                     point = next;
                     if (point == start) break;
                 }
@@ -173,41 +142,64 @@ namespace Undergrid.Expedition
         internal void Release() => Object.Destroy(_mesh);
     }
 
-    /// <summary>Хранит породу гекса и ссылку на его текущее физическое тело.</summary>
+    /// <summary>Хранит отдельный геологический блок, его размер и положение внутри физического тела.</summary>
     internal sealed class RockCell
     {
+        private const float UnitHexArea = 0.64951905f;
         internal readonly (int q, int r) Key;
         internal readonly ElementDefinition Material;
         internal readonly Color32 Tint;
         internal readonly bool Fracture;
+        internal readonly Vector2 Center;
+        internal readonly float Area;
+        internal readonly float Diameter;
+        internal readonly float Radius;
+        internal readonly float MiningSeconds;
         internal Asteroid Owner;
         internal bool Active = true;
-        internal float MiningSeconds;
-        internal RockCell[] Block;
 
-        internal bool SameBlock(RockCell other) =>
-            this == other || Block != null && other != null && Owner == other.Owner && Block == other.Block;
-
-        internal void GetBlock(List<RockCell> target)
+        internal bool Contains(Vector2 point)
         {
-            target.Clear();
-            if (Block == null)
+            var layout = Owner.Layout;
+            Vector2Int center = HexLayout.KeyCenter(Key);
+            Vector2Int[] corners = AsteroidGeometry.Corners;
+            Vector2 previous = layout.Point(center + corners[^1]);
+            foreach (Vector2Int corner in corners)
             {
-                if (Active) target.Add(this);
-                return;
+                Vector2 next = layout.Point(center + corner);
+                if (Cross(next - previous, point - previous) > 0.000001f) return false;
+                previous = next;
             }
-            foreach (RockCell part in Block)
-                if (part.Active && part.Owner == Owner) target.Add(part);
+            return true;
         }
 
         internal RockCell((int q, int r) key, ElementDefinition material, Color tint, Asteroid owner, bool fracture)
         {
             Key = key;
             Material = material;
-            MiningSeconds = material.DigTime;
             Tint = tint;
             Owner = owner;
             Fracture = fracture;
+            HexLayout layout = owner.Layout;
+            Vector2Int origin = HexLayout.KeyCenter(key);
+            Center = layout.Point(origin);
+            Vector2Int[] corners = AsteroidGeometry.Corners;
+            Vector2 previous = layout.Point(origin + corners[^1]) - Center;
+            float twiceArea = 0;
+            float radiusSquared = 0;
+            foreach (Vector2Int corner in corners)
+            {
+                Vector2 next = layout.Point(origin + corner) - Center;
+                twiceArea += Cross(previous, next);
+                radiusSquared = Mathf.Max(radiusSquared, next.sqrMagnitude);
+                previous = next;
+            }
+            Area = Mathf.Abs(twiceArea) * 0.5f;
+            Radius = Mathf.Sqrt(radiusSquared);
+            Diameter = Mathf.Sqrt(Area / UnitHexArea);
+            MiningSeconds = material.DigTime * Mathf.Clamp(0.42f + Diameter / 0.23f, 0.65f, 3.8f);
         }
+
+        private static float Cross(Vector2 first, Vector2 second) => first.x * second.y - first.y * second.x;
     }
 }

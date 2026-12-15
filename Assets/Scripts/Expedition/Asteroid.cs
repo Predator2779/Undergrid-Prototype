@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using Grid;
 using UnityEngine;
 
 namespace Undergrid.Expedition
@@ -13,9 +12,9 @@ namespace Undergrid.Expedition
         internal readonly HashSet<(int q, int r)> Excavated = new();
         internal AsteroidSurvey Survey { get; set; }
         internal AsteroidGeometry Geometry { get; set; }
-        internal float CellScale { get; set; }
-        internal Vector2 WorldCenter(RockCell cell) =>
-            transform.TransformPoint(AsteroidGeometry.CellCenter(cell.Key, CellScale));
+        internal HexLayout Layout { get; set; }
+        internal float CellScale => Layout.Scale;
+        internal Vector2 WorldCenter(RockCell cell) => transform.TransformPoint(cell.Center);
         internal bool IsFragment { get; set; }
         internal bool IsContractSample { get; set; }
         internal int Profile { get; set; }
@@ -53,7 +52,7 @@ namespace Undergrid.Expedition
             {
                 float weight = field.MassOf(cell);
                 mass += weight;
-                sum += weight * AsteroidGeometry.CellCenter(cell.Key, CellScale);
+                sum += weight * cell.Center;
                 int value = cell.Material.Value;
                 Value += value;
                 if (value > 0) OreCount++;
@@ -64,12 +63,12 @@ namespace Undergrid.Expedition
             Radius = 0;
             foreach (RockCell cell in Cells.Values)
             {
-                Vector2 offset = AsteroidGeometry.CellCenter(cell.Key, CellScale) - center;
+                Vector2 offset = cell.Center - center;
                 inertia += field.MassOf(cell) * (offset.sqrMagnitude + CellInertia);
-                Radius = Mathf.Max(Radius, offset.magnitude + 0.5f * CellScale);
+                Radius = Mathf.Max(Radius, offset.magnitude + cell.Radius);
             }
 
-            Geometry?.Rebuild(Cells, Excavated, CellScale, field.BackingGap);
+            Geometry?.Rebuild(Cells, Excavated, Layout, field.BackingGap);
             Body.mass = mass;
             Body.centerOfMass = center;
             Body.inertia = inertia;

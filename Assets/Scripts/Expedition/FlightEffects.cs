@@ -21,8 +21,7 @@ namespace Undergrid.Expedition
         private readonly Rigidbody2D _miner;
         private readonly Material _material;
         private readonly LineRenderer[] _dashes = new LineRenderer[24];
-        private readonly SpriteRenderer[] _indicators = new SpriteRenderer[16];
-        private readonly List<RockCell> _indicatorCells = new(16);
+        private Asteroid _aimAsteroid;
         private readonly ParticleSystem _vapor;
         private readonly FlightSounds _audio;
         private readonly PhysicsMaterial2D _bounce;
@@ -51,13 +50,6 @@ namespace Undergrid.Expedition
                 _dashes[i].enabled = false;
             }
 
-            for (int i = 0; i < _indicators.Length; i++)
-            {
-                var cell = CreateSprite("Прогресс на гексе");
-                cell.enabled = false;
-                cell.sortingOrder = 150;
-                _indicators[i] = cell;
-            }
             _vapor = CreateVapor();
         }
 
@@ -83,27 +75,10 @@ namespace Undergrid.Expedition
                 dash.SetPosition(1, origin + Mathf.Min(start + DashLength, distance) * direction);
             }
 
-            _indicatorCells.Clear();
-            if (visible && target != null && target.Active && progress > 0) target.GetBlock(_indicatorCells);
-            for (int i = 0; i < _indicators.Length; i++)
-            {
-                SpriteRenderer indicator = _indicators[i];
-                indicator.enabled = i < _indicatorCells.Count;
-                if (indicator.enabled) DrawFill(indicator, _indicatorCells[i], progress);
-            }
-        }
-
-        private static void DrawFill(SpriteRenderer indicator, RockCell target, float progress)
-        {
-            indicator.sprite = target.Material.Sprite;
-            indicator.color = new Color(1f, 0.83f, 0.46f, 0.7f);
-            Bounds bounds = indicator.sprite.bounds;
-            float fit = 0.62f / Mathf.Max(0.01f, Mathf.Max(bounds.size.x, bounds.size.y));
-            float scale = target.Owner.CellScale * Mathf.Clamp01(progress) * fit;
-            Quaternion rotation = target.Owner.transform.rotation;
-            indicator.transform.SetPositionAndRotation(
-                (Vector3)target.Owner.WorldCenter(target) - rotation * (bounds.center * scale), rotation);
-            indicator.transform.localScale = Vector3.one * scale;
+            Asteroid asteroid = visible && target != null && target.Active && progress > 0 ? target.Owner : null;
+            if (_aimAsteroid && _aimAsteroid != asteroid) _aimAsteroid.Survey.ShowTool(Vector2.zero, 0);
+            _aimAsteroid = asteroid;
+            if (asteroid) asteroid.Survey.ShowTool(target.Center, progress);
         }
 
         internal void Drop(Color color, Vector3 scale, Vector2 center, Vector2 drift,
