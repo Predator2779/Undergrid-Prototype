@@ -30,7 +30,7 @@ namespace Undergrid.Expedition
             _line.enabled = true;
         }
 
-        private float Capacity => _contract.Reinforced ? _reinforcedCapacity : _baseCapacity;
+        private float Capacity => _contract.Reinforced ? _reinforcedCapacity + 4f * (_contract.Level(RecoveryContract.Gear.Tow) - 1) : _baseCapacity;
         internal float LoadRatio => Load ? Load.Body.mass / Capacity : 0;
 
         internal TowCable(Rigidbody2D ship, OreField field, float range, float baseCapacity,

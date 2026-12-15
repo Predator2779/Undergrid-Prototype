@@ -5,9 +5,11 @@ namespace Undergrid.Expedition
 {
     public sealed partial class FirstFlight
     {
-        private enum MiningTool { Pick, Drill, Cutter }
+        internal enum MiningTool { Pick, Drill, Cutter }
         private MiningTool _tool;
         private int _journal, _mined, _recovered;
+        private int _acceptedJobs, _trackedJobs;
+        private const int SampleJobBit = 1 << 4;
         private bool _surveyedCrystalloid;
         private Asteroid _surveyTarget;
         private const int SurveyReward = 35;
@@ -22,24 +24,27 @@ namespace Undergrid.Expedition
         internal string ToolName => _tool switch
         {
             MiningTool.Drill => "Бур",
-            MiningTool.Cutter => "Импульсный резак",
+            MiningTool.Cutter => "Лазер",
             _ => "Лопата"
         };
 
-        private float ToolReach => _tool == MiningTool.Cutter ? 1.36f : 1f;
+        private float ToolReach => (_tool == MiningTool.Cutter ? 1.36f + 0.035f * Contract.Level(RecoveryContract.Gear.Area) : 1f) *
+            (1f + Contract.Bonus(RecoveryContract.Gear.Reach, 0.16f, 0.075f));
 
         private void SelectMiningTool()
         {
             if (Input.GetKeyDown(KeyCode.Alpha1)) SetTool(MiningTool.Pick);
             if (Input.GetKeyDown(KeyCode.Alpha2))
             {
-                if (Contract.HasGear(RecoveryContract.Gear.Drill)) SetTool(MiningTool.Drill);
-                else Notify("Бур продаётся в терминале");
+                if (Contract.HasGear(RecoveryContract.Gear.Drill) || Contract.Level(RecoveryContract.Gear.Metallurgy) >= 2)
+                    SetTool(MiningTool.Drill);
+                else Notify("Бур открывается на II уровне металлургии");
             }
             if (Input.GetKeyDown(KeyCode.Alpha3))
             {
-                if (Contract.HasGear(RecoveryContract.Gear.Cutter)) SetTool(MiningTool.Cutter);
-                else Notify("Резак продаётся в терминале");
+                if (Contract.HasGear(RecoveryContract.Gear.Cutter) || Contract.Completed || Contract.Level(RecoveryContract.Gear.Crystals) >= 3)
+                    SetTool(MiningTool.Cutter);
+                else Notify("Лазер открывается на III уровне кристаллов или после К-17");
             }
         }
 
@@ -51,16 +56,18 @@ namespace Undergrid.Expedition
             Notify(ToolName);
         }
 
-        private float ToolSpeed(RockCell cell) => _tool switch
+        private float ToolSpeed(RockCell cell)
         {
-            MiningTool.Drill => cell.Material.DigTime >= 1.4f ? 2.25f : 1.3f,
-            MiningTool.Cutter => 0.82f,
-            _ => 1f
-        };
+            var skill = RecoveryContract.MineralSkill(cell.Material.Id);
+            float knowledge = Contract.Bonus(skill, 0.16f, 0.09f);
+            float calibration = Contract.Bonus(RecoveryContract.Gear.Speed, 0.14f, 0.07f);
+            float mode = _tool == MiningTool.Drill ? 1.24f : _tool == MiningTool.Cutter ? 0.92f : 1f;
+            return (1f + knowledge + calibration) * mode;
+        }
 
         private RockCell[] CutterTargets(RockCell cell)
         {
-            var result = new RockCell[2];
+            var result = new RockCell[2 + (Contract.Level(RecoveryContract.Gear.Area) + 2) / 3];
             int count = 0;
             Asteroid body = cell.Owner;
             Vector2 origin = body.transform.InverseTransformPoint(_miner.position);
@@ -79,7 +86,7 @@ namespace Undergrid.Expedition
                 foreach (var direction in Adjacent)
                 {
                     var key = (slot.q + direction.q, slot.r + direction.r);
-                    if (!body.Slots.TryGetValue(key, out RockCell neighbor) || neighbor == cell || neighbor == result[0] ||
+                    if (!body.Slots.TryGetValue(key, out RockCell neighbor) || neighbor == cell || System.Array.IndexOf(result, neighbor, 0, count) >= 0 ||
                         (neighbor.Center - origin).sqrMagnitude > reach * reach) continue;
                     // Режущая волна захватывает соседей только с открытой стороны породы.
                     if (AsteroidGeometry.Trace(body, origin, neighbor.Center, out _) != neighbor) continue;
@@ -104,12 +111,12 @@ namespace Undergrid.Expedition
             {
                 var job = Jobs[i];
                 int bit = 1 << i;
-                if ((_journal & bit) != 0 || JobProgress(i) < job.target) continue;
+                if (!JobAccepted(bit) || (_journal & bit) != 0 || JobProgress(i) < job.target) continue;
                 _journal |= bit;
                 PayAssignment(job.title, job.reward);
             }
 
-            if (Contract.Completed && _surveyedCrystalloid && (_journal & CrystalDeliveryBit) == 0 &&
+            if (JobAccepted(CrystalDeliveryBit) && Contract.Completed && _surveyedCrystalloid && (_journal & CrystalDeliveryBit) == 0 &&
                 Cargo.CrystalUnitsSold >= CrystalTarget)
             {
                 _journal |= CrystalDeliveryBit;
@@ -127,7 +134,7 @@ namespace Undergrid.Expedition
 
         private void RecordCrystalSurvey(Asteroid body)
         {
-            if (!Contract.Completed || _surveyedCrystalloid || body.Kind != CelestialKind.Crystalloid ||
+            if (!JobAccepted(CrystalDeliveryBit) || !Contract.Completed || _surveyedCrystalloid || body.Kind != CelestialKind.Crystalloid ||
                 body.IsDebris || body.IsFragment) return;
             _surveyedCrystalloid = true;
             _surveyTarget = null;
@@ -138,7 +145,7 @@ namespace Undergrid.Expedition
         {
             get
             {
-                if (!Contract.Completed || _surveyedCrystalloid) return null;
+                if (!JobTracked(CrystalDeliveryBit) || !Contract.Completed || _surveyedCrystalloid) return null;
                 if (!_surveyTarget)
                 {
                     float nearest = float.PositiveInfinity;
@@ -161,41 +168,72 @@ namespace Undergrid.Expedition
                 ? $"Кристаллическая жила · {Mathf.Min(Cargo.CrystalUnitsSold, CrystalTarget)}/{CrystalTarget}\nПродайте аметист или светокристалл · {CrystalReward} кр."
                 : $"Кристаллическая жила · разведка · {SurveyReward} кр.\nПодлетите к отметке и просканируйте кристаллоид клавишей C";
 
-        private string[] JournalEntries()
+        private bool JobAccepted(int bit) => (_acceptedJobs & bit) != 0;
+        private bool JobTracked(int bit) => JobAccepted(bit) && (_trackedJobs & bit) != 0;
+
+        private void AcceptJob(int bit)
         {
-            var entries = new string[Jobs.Length + (Contract.Completed ? 2 : 1)];
+            _acceptedJobs |= bit;
+            _trackedJobs |= bit;
+            UpdateAssignments();
+            SaveRun();
+        }
+
+        private void ToggleJobTracking(int bit)
+        {
+            _trackedJobs ^= bit;
+            SaveRun();
+        }
+
+        private RunMenu.JournalItem JournalItem(int bit, string text, bool completed)
+        {
+            if (completed) return new RunMenu.JournalItem(text, "Выполнено", null);
+            if (!JobAccepted(bit)) return new RunMenu.JournalItem(text, "Взять", () => AcceptJob(bit));
+            return new RunMenu.JournalItem(text, JobTracked(bit) ? "Скрыть с экрана" : "Показать на экране",
+                () => ToggleJobTracking(bit));
+        }
+
+        private RunMenu.JournalItem[] JournalEntries()
+        {
+            var entries = new RunMenu.JournalItem[Jobs.Length + (Contract.Completed ? 2 : 1)];
             for (int i = 0; i < Jobs.Length; i++)
             {
                 var job = Jobs[i];
-                entries[i] = $"{job.title} · {Mathf.Min(JobProgress(i), job.target)}/{job.target} · {job.reward} кр.\n{job.detail}";
+                int bit = 1 << i;
+                entries[i] = JournalItem(bit,
+                    $"{job.title} · {Mathf.Min(JobProgress(i), job.target)}/{job.target} · {job.reward} кр.\n{job.detail}",
+                    (_journal & bit) != 0);
             }
-            entries[Jobs.Length] = ContractObjective;
-            if (Contract.Completed) entries[^1] = CrystalObjective;
+            entries[Jobs.Length] = JournalItem(SampleJobBit, ContractObjective, Contract.Completed);
+            if (Contract.Completed)
+                entries[^1] = JournalItem(CrystalDeliveryBit, CrystalObjective, (_journal & CrystalDeliveryBit) != 0);
             return entries;
         }
 
         internal IEnumerable<string> HudObjectives()
         {
-            if ((_journal & 1) == 0)
+            bool any = false;
+            for (int i = 0; i < Jobs.Length; i++)
             {
-                yield return $"Сканируйте породу (C) и добудьте {Jobs[0].target} ед.";
-                yield break;
+                int bit = 1 << i;
+                if (!JobTracked(bit) || (_journal & bit) != 0) continue;
+                any = true;
+                yield return $"{Jobs[i].title}  {Mathf.Min(JobProgress(i), Jobs[i].target)}/{Jobs[i].target}";
             }
-            if ((_journal & 2) == 0)
+            if (JobTracked(SampleJobBit) && !Contract.Completed)
             {
-                yield return $"Продайте в терминале  {Cargo.UnitsSold}/{Jobs[1].target}";
-                yield break;
-            }
-            if (!Contract.Completed)
-            {
+                any = true;
                 yield return Contract.Reinforced ? "К-17 · буксировка и сдача на G" :
                     $"К-17 · купите трос за {Contract.UpgradePrice} кр.";
             }
-            else if ((_journal & CrystalDeliveryBit) == 0)
+            if (JobTracked(CrystalDeliveryBit) && Contract.Completed && (_journal & CrystalDeliveryBit) == 0)
+            {
+                any = true;
                 yield return _surveyedCrystalloid
                     ? $"Продайте кристаллы  {Mathf.Min(Cargo.CrystalUnitsSold, CrystalTarget)}/{CrystalTarget}"
                     : "Просканируйте кристаллоид (C)";
-            if ((_journal & 4) == 0) yield return "Обычная глыба · доставьте в приёмку";
+            }
+            if (!any) yield return "Откройте журнал (J), чтобы выбрать задание";
         }
     }
 }

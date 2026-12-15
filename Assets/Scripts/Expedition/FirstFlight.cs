@@ -45,6 +45,7 @@ namespace Undergrid.Expedition
         private ProspectorMotor _motor;
         private bool _land;
         private bool _boost;
+        private bool _jumpPressed, _jumpHeld;
         private ShipParking _parking;
         private RaycastHit2D _landingSurface;
         private float _turnInput;
@@ -110,7 +111,7 @@ namespace Undergrid.Expedition
 
         public Sortie Cargo { get; private set; }
         internal RecoveryContract Contract { get; private set; }
-        internal Vector2? SampleBeacon => !Contract.Completed && _field.ContractSample && _cable.Load != _field.ContractSample
+        internal Vector2? SampleBeacon => JobTracked(SampleJobBit) && !Contract.Completed && _field.ContractSample && _cable.Load != _field.ContractSample
             ? _field.ContractSample.Body.worldCenterOfMass
             : null;
         internal string ContractObjective
@@ -201,8 +202,7 @@ namespace Undergrid.Expedition
             }
             if (Input.GetKeyDown(KeyCode.J))
             {
-                ResetIntent();
-                _runMenu.ShowJournal(JournalEntries);
+                OpenJournal();
                 return;
             }
             if (Input.GetKeyDown(KeyCode.Escape))
@@ -228,7 +228,9 @@ namespace Undergrid.Expedition
             Vector2 aim = _camera.ScreenToWorldPoint(pointer);
             _turnInput = Axis(KeyCode.Q, KeyCode.E);
             _land = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
-            _boost = Input.GetKey(KeyCode.Space);
+            _boost = Input.GetKey(KeyCode.LeftShift);
+            _jumpHeld = !Cargo.OnBoard && Input.GetKey(KeyCode.Space);
+            _jumpPressed |= !Cargo.OnBoard && Input.GetKeyDown(KeyCode.Space);
             if (!Cargo.OnBoard && Cargo.Charge <= 0 && !_emergencyUsed && _motor.Walking &&
                 Input.GetKeyDown(KeyCode.Space))
                 _emergencyPulse = true;
@@ -251,7 +253,7 @@ namespace Undergrid.Expedition
             if (Input.GetKeyDown(KeyCode.C)) Scan(aim);
             Step(direction, aim, Input.GetKeyDown(KeyCode.F), Input.GetMouseButton(0), Time.deltaTime);
             string picked = _effects.Collect(Cargo,
-                _pickupRadius * (Contract.HasGear(RecoveryContract.Gear.Magnet) ? 1.65f : 1f));
+                _pickupRadius * (1f + Contract.Bonus(RecoveryContract.Gear.Magnet, 0.65f, 0.12f)));
             if (picked != null)
             {
                 _pickup = picked;
@@ -259,9 +261,17 @@ namespace Undergrid.Expedition
             }
         }
 
+        private void OpenJournal()
+        {
+            ResetIntent();
+            _runMenu.ShowJournal(JournalEntries);
+        }
+
         private void Scan(Vector2 aim)
         {
-            Asteroid scanned = _field.TryScan(Pilot.position, aim, _scanReach, _scanRadius, _scanDuration);
+            float strength = 1f + Contract.Bonus(RecoveryContract.Gear.Scanner, 0.17f, 0.08f);
+            float duration = _scanDuration * strength;
+            Asteroid scanned = _field.TryScan(Pilot.position, aim, _scanReach * strength, _scanRadius * strength, duration);
             if (!scanned)
             {
                 Notify("Наведите сканер на астероид поблизости");
@@ -269,7 +279,7 @@ namespace Undergrid.Expedition
             }
             _effects.Pulse(Pilot.position, FlightEffects.ScanColor, 0.85f);
             _effects.Play(FlightSounds.Cue.Scan);
-            Notify($"Сканирование · {_scanDuration:0.#} с");
+            Notify($"Сканирование · {duration:0.#} с");
             RecordCrystalSurvey(scanned);
         }
 
@@ -355,7 +365,7 @@ namespace Undergrid.Expedition
                 return;
             }
 
-            _oxygen = HasAir ? 100f : Mathf.Max(0, _oxygen - 100f * seconds / (_oxygenSeconds * (Contract.HasGear(RecoveryContract.Gear.Air) ? 1.65f : 1f)));
+            _oxygen = HasAir ? 100f : Mathf.Max(0, _oxygen - 100f * seconds / (_oxygenSeconds * (1f + Contract.Bonus(RecoveryContract.Gear.Air, 0.65f, 0.09f))));
             if (_oxygen <= 0)
             {
                 Die();
@@ -378,6 +388,12 @@ namespace Undergrid.Expedition
             }
             Notify(_cable.Toggle(aim));
             if (!Tow) return;
+            if (Tow.IsContractSample && !JobAccepted(SampleJobBit))
+            {
+                _cable.Release();
+                Notify("Возьмите контракт К-17 в журнале (J)");
+                return;
+            }
             _effects.Pulse(Tow.Body.worldCenterOfMass, FlightEffects.ScanColor, 0.8f);
             _effects.Play(FlightSounds.Cue.Lock);
         }
@@ -391,7 +407,7 @@ namespace Undergrid.Expedition
             }
 
             if (_parking.HoldsShip) return;
-            float cost = FuelPerSecond;
+            float cost = FuelPerSecond * (1f - Contract.Bonus(RecoveryContract.Gear.Fuel, 0.12f, 0.055f));
             Fuel = Mathf.Max(0, Fuel - (_boost ? 1.8f : _direction.magnitude) * seconds * cost);
             if (Fuel > 0) return;
             _cable.Release();
@@ -427,7 +443,7 @@ namespace Undergrid.Expedition
                 bool boost = _boost;
                 if (turn != 0) _ship.MoveRotation(_ship.rotation + turn);
                 Vector2 gravity = _field.GravityAt(_ship.position, 0.5f);
-                float acceleration = _shipAcceleration * (Contract.HasGear(RecoveryContract.Gear.Drive) ? 1.35f : 1f)
+                float acceleration = _shipAcceleration * (1f + Contract.Bonus(RecoveryContract.Gear.Drive, 0.35f, 0.085f))
                     / (1 + _cable.LoadRatio);
                 Vector2 forward = (Vector2)_ship.transform.right * (_shipSprite.flipX ? -1 : 1);
                 Vector2 drive = boost
@@ -450,10 +466,12 @@ namespace Undergrid.Expedition
             _emergencyPulse = false;
             bool powered = Cargo.Charge > 0;
             _motor.Move(walking ? _direction : flightInput, _land, _boost, turn, _minerSpeed, _surfaceTolerance,
-                powered, emergency);
-            if (powered && (_boost || !_motor.Walking))
+                powered, emergency, _jumpPressed, _jumpHeld,
+                1f + Contract.Bonus(RecoveryContract.Gear.Jetpack, 0.16f, 0.075f));
+            _jumpPressed = false;
+            if (powered && (_boost || !_motor.Walking && !_motor.IsHopping))
                 Cargo.UseThruster((_boost ? 1.8f : _direction.magnitude) * Time.fixedDeltaTime * ChargePerSecond *
-                    (Contract.HasGear(RecoveryContract.Gear.Battery) ? 0.6f : 1f));
+                    (1f - Contract.Bonus(RecoveryContract.Gear.Battery, 0.40f, 0.04f)));
             if (_motor.Walking && !walking) _effects.Play(FlightSounds.Cue.Lock);
             if (walking != _motor.Walking)
                 _effects.Pulse(_miner.position, FlightEffects.ScanColor, 0.42f);
@@ -489,7 +507,7 @@ namespace Undergrid.Expedition
             UpdateHover(aim);
             _lamps.Draw(_lampsOn, _ship.transform, _shipSprite.flipX, _miner.transform,
                 !Cargo.OnBoard && !InsideStation && !_climbing, aim);
-            _effects.Aim(!Cargo.OnBoard && !InsideStation && !_climbing && !_port.IsOpen, _miner.transform.position, _toolContact, _target, Progress);
+            _effects.Aim(!Cargo.OnBoard && !InsideStation && !_climbing && !_port.IsOpen, _miner.transform.position, _toolContact, _target, Progress, _tool);
         }
 
         internal string NearbyAction
@@ -523,10 +541,10 @@ namespace Undergrid.Expedition
                     return hatch == CarrierInterior.Hatch.Front ? "F · Передний люк" : "F · Задний люк";
                 if (_motor.Walking && Cargo.Charge <= 0 && !_emergencyUsed)
                     return "Пробел · Аварийное отталкивание";
-                if (_canLandMiner) return "Ctrl · Приземлиться";
+                if (_canLandMiner) return "Ctrl · Приземлиться     Shift · Ускориться";
                 if (_aimCell != null && _aimCell.Active)
                     return _aimCell.Owner.IsContractSample ? "К-17 · доставьте целиком" : $"ЛКМ · {ToolName}   1–3 · Инструмент";
-                return null;
+                return _motor.Walking ? "Пробел · Прыжок     Shift · Ранец" : null;
             }
         }
 
@@ -640,7 +658,7 @@ namespace Undergrid.Expedition
         private void ResetIntent()
         {
             _direction = Vector2.zero;
-            _boost = _land = _emergencyPulse = false;
+            _boost = _land = _emergencyPulse = _jumpPressed = _jumpHeld = false;
             _turnInput = 0;
         }
 
@@ -674,7 +692,7 @@ namespace Undergrid.Expedition
 
         private void StoreFragment(Asteroid delivered, bool feedback = false)
         {
-            float capacity = Contract.HasGear(RecoveryContract.Gear.Warehouse) ? 28f : 14f;
+            float capacity = 14f + Contract.Bonus(RecoveryContract.Gear.Warehouse, 14f, 3f);
             if (delivered.Area > capacity)
             {
                 if (feedback) Notify("Глыба крупнее приёмной зоны. Разделите её перед сдачей");
@@ -702,7 +720,7 @@ namespace Undergrid.Expedition
 
         private void DeliverContractSample(Asteroid sample)
         {
-            if (!Contract.CanDeliver || !_field.RemoveBody(sample)) return;
+            if (!JobAccepted(SampleJobBit) || !Contract.CanDeliver || !_field.RemoveBody(sample)) return;
             _cable.Release();
             Contract.TryComplete(Cargo);
             _effects.Pulse(_ship.position, FlightEffects.SaleColor, 3f);
@@ -731,17 +749,19 @@ namespace Undergrid.Expedition
 
             var material = cell.Material;
             _target = cell;
-            _digTime += seconds * ToolSpeed(cell);
-            Progress = Mathf.Clamp01(_digTime / Mathf.Max(0.01f, cell.MiningSeconds));
+            _digTime += seconds;
+            float work = _digTime * ToolSpeed(cell);
+            Progress = Mathf.Clamp01(work / Mathf.Max(0.01f, cell.MiningSeconds));
             if (Progress < 1)
             {
                 if (_digTime >= _nextToolHit)
                 {
-                    _nextToolHit = _digTime + 0.21f;
-                    _effects.ToolHit(_aimCell == cell ? _toolContact : cell.Owner.WorldCenter(cell), _miner.position, _field.OreTint(material), material.Value > 0);
+                    _nextToolHit = _digTime + (_tool == MiningTool.Pick ? 0.23f : 0.16f);
+                    _effects.ToolHit(_aimCell == cell ? _toolContact : cell.Owner.WorldCenter(cell), _miner.position, _field.OreTint(material), material.Value > 0, _tool);
                 }
                 return;
             }
+            _effects.Play(FlightSounds.Cue.Break);
             RockCell[] burst = _tool == MiningTool.Cutter ? CutterTargets(cell) : null;
             ExtractCell(cell);
             if (burst != null)

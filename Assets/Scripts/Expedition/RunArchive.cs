@@ -43,6 +43,8 @@ namespace Undergrid.Expedition
             public List<Drop> drops;
             public int credits;
             public int upgrades;
+            public int[] gearLevels;
+            public int acceptedJobs, trackedJobs;
             public int warehouseCapacity;
             public bool reinforced;
             public bool completed;

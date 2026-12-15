@@ -46,6 +46,27 @@ namespace Undergrid.Tests
         }
 
         [Test]
+        public void EquipmentLevelsSurviveSaveAndStopAtTen()
+        {
+            var cargo = new Sortie(10, 50);
+            cargo.AddCredits(10000);
+            var contract = new RecoveryContract(95, 210);
+            for (int i = 0; i < RecoveryContract.MaxGearLevel; i++)
+                Assert.IsTrue(contract.TryBuyGear(cargo, RecoveryContract.Gear.Pack));
+
+            Assert.AreEqual(20, cargo.PackSize);
+            Assert.IsFalse(contract.TryBuyGear(cargo, RecoveryContract.Gear.Pack));
+            Assert.AreEqual(0, contract.NextGearPrice(RecoveryContract.Gear.Pack));
+
+            var restored = new RecoveryContract(95, 210);
+            restored.Restore(false, false, contract.GearMask, contract.CaptureLevels());
+            Assert.AreEqual(10, restored.Level(RecoveryContract.Gear.Pack));
+            restored.Restore(true, true, 1 << (int)RecoveryContract.Gear.Drill);
+            Assert.AreEqual(1, restored.Level(RecoveryContract.Gear.Drill));
+            Assert.AreEqual(1, restored.Level(RecoveryContract.Gear.Tow));
+        }
+
+        [Test]
         public void CrystalOrderCountsOnlySoldCrystalsAcrossSaveAndReload()
         {
             var cargo = new Sortie(10, 50);

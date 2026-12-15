@@ -257,12 +257,13 @@ namespace Undergrid.Expedition
 
         internal void UpdateLight(bool ready, bool landed)
         {
-            Color live = ready || landed ? new Color(0.49f, 0.96f, 0.62f) : IdleLight;
-            _dockLight.color = live;
+            Color live = new(0.39f, 1f, 0.56f);
+            float sweep = Mathf.Repeat(Time.time * (ready ? 10f : 6f), _landingLights.Length + 2f);
+            _dockLight.color = landed || ready ? live : IdleLight;
             for (int i = 0; i < _landingLights.Length; i++)
             {
-                float pulse = 0.42f + 0.58f * (0.5f + 0.5f * Mathf.Sin(Time.time * 2.4f - i * 0.74f));
-                _landingLights[i].color = Color.Lerp(Color.black, live, landed ? 1f : pulse);
+                float pulse = Mathf.Clamp01(1f - Mathf.Abs(sweep - i) / 1.2f);
+                _landingLights[i].color = Color.Lerp(new Color(0.055f, 0.18f, 0.095f), live, pulse);
             }
             float blink = Mathf.Pow(0.5f + 0.5f * Mathf.Sin(Time.time * 3.2f), 6f);
             _beacon.color = Color.Lerp(new Color(0.38f, 0.10f, 0.12f), new Color(1f, 0.48f, 0.35f), blink);

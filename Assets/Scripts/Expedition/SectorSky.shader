@@ -15,6 +15,7 @@ Shader "Undergrid/Sector Sky"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
             float4 _SectorPhase;
+            float _SkyTime;
 
             struct Attributes { float3 position : POSITION; };
             struct Varyings { float4 position : SV_POSITION; float2 sky : TEXCOORD0; };
@@ -52,20 +53,20 @@ Shader "Undergrid/Sector Sky"
                 float distanceToStar = length(frac(coord) - star);
                 float antialias = max(fwidth(coord.x), fwidth(coord.y)) * 0.85;
                 half visible = 1 - smoothstep(size, size + antialias, distanceToStar);
-                half flicker = 0.92 + 0.08 * sin(_Time.y * (0.75 + seed * 1.7) + seed * 51.0);
+                half flicker = 0.73 + 0.27 * sin(_SkyTime * (0.7 + seed * 1.6) + seed * 51.0);
                 return visible * step(density, seed) * (0.25 + 0.75 * seed) * flicker;
             }
 
             half4 Frag(Varyings input) : SV_Target
             {
                 float2 p = input.sky;
-                float2 mist = p + _Time.y * float2(0.026, -0.013);
-                p += _Time.y * float2(-0.034, 0.012);
-                half cloud = smoothstep(0.30, 0.87, Noise(mist * 0.011) * 0.76 + Noise(mist * 0.029) * 0.24);
+                float2 mist = p + _SkyTime * float2(0.62, -0.26);
+                p += _SkyTime * float2(-0.19, 0.073);
+                half cloud = smoothstep(0.23, 0.80, Noise(mist * 0.011) * 0.76 + Noise(mist * 0.029) * 0.24);
                 half3 dusk = half3(0.0040, 0.0085, 0.020);
-                half3 nebula = half3(0.012, 0.014, 0.043) * cloud;
-                half faint = Stars(p * 0.75, 0.65, 0.017);
-                half bright = Stars(p * 0.29 + float2(37.2, 19.8), 0.72, 0.011);
+                half3 nebula = lerp(half3(0.037, 0.073, 0.135), half3(0.081, 0.043, 0.119), Noise(mist * 0.018)) * cloud;
+                half faint = Stars(p * 0.75, 0.60, 0.021);
+                half bright = Stars(p * 0.29 + float2(37.2, 19.8), 0.57, 0.018);
                 return half4(dusk + nebula + faint * half3(0.22, 0.35, 0.59) + bright * half3(0.58, 0.72, 0.93), 1);
             }
             ENDHLSL

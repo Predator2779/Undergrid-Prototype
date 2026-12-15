@@ -29,7 +29,19 @@ namespace Undergrid.Expedition
         private bool _confirmRestart;
         private string _message;
         private RunArchive.WorldOptions _pendingWorld;
-        private Func<string[]> _journal;
+        internal readonly struct JournalItem
+        {
+            internal readonly string Text, Button;
+            internal readonly Action Apply;
+
+            internal JournalItem(string text, string button, Action apply)
+            {
+                Text = text;
+                Button = button;
+                Apply = apply;
+            }
+        }
+        private Func<JournalItem[]> _journal;
         internal bool IsOpen => _canvas && _canvas.activeSelf;
 
         internal RunMenu(Transform root, Func<bool> save, Sprite panorama = null, Sprite carrier = null)
@@ -66,7 +78,7 @@ namespace Undergrid.Expedition
 
         internal void ShowTitle() => Open(Page.Title);
 
-        internal void ShowJournal(Func<string[]> entries)
+        internal void ShowJournal(Func<JournalItem[]> entries)
         {
             if (IsOpen)
             {
@@ -132,6 +144,8 @@ namespace Undergrid.Expedition
             entries.offsetMax = new Vector2(-35, -28);
             var layout = entries.GetComponent<VerticalLayoutGroup>();
             layout.spacing = 8;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
             layout.childForceExpandHeight = false;
             layout.childForceExpandWidth = true;
             Label(_titleScene ? "UNDERGRID" : "ЭКСПЕДИЦИЯ", _titleScene ? 38 : 28, Accent, 42);
@@ -188,7 +202,7 @@ namespace Undergrid.Expedition
                     break;
                 case Page.Journal:
                     Label("Журнал заданий", 24, TextColor, 35);
-                    foreach (string entry in _journal()) Label(entry, 15, TextColor, 49);
+                    foreach (JournalItem entry in _journal()) JournalRow(entry);
                     Button("Вернуться в рейс  ·  J", Hide, accent: true);
                     break;
                 case Page.Audio:
@@ -212,6 +226,7 @@ namespace Undergrid.Expedition
             {
                 var ship = Picture(shade.transform, Color.white);
                 ship.sprite = carrier;
+                ship.raycastTarget = false;
                 ship.preserveAspect = true;
                 var rect = ship.rectTransform;
                 rect.anchorMin = new Vector2(0.49f, 0.21f);
@@ -223,7 +238,9 @@ namespace Undergrid.Expedition
             side.anchorMin = Vector2.zero;
             side.anchorMax = new Vector2(0.49f, 1);
             side.offsetMin = side.offsetMax = Vector2.zero;
-            side.SetSiblingIndex(shade.transform.childCount - 2);
+            side.GetComponent<Image>().raycastTarget = false;
+            art.raycastTarget = false;
+            _panel.SetAsLastSibling();
             _panel.anchorMin = _panel.anchorMax = new Vector2(0.26f, 0.5f);
             // Узкие окна получают полностью видимую форму при любом формате экрана.
             if (Screen.width / (float)Screen.height < 1.65f)
@@ -287,6 +304,17 @@ namespace Undergrid.Expedition
             var row = Row();
             Button("Тише", () => { changed(Mathf.Clamp01(value - 0.1f)); Draw(); }, parent: row);
             Button("Громче", () => { changed(Mathf.Clamp01(value + 0.1f)); Draw(); }, parent: row);
+        }
+
+        private void JournalRow(JournalItem entry)
+        {
+            var row = Row();
+            row.GetComponent<LayoutElement>().preferredHeight = 51;
+            var caption = MakeText(row, entry.Text, 14, TextColor, TextAnchor.MiddleLeft);
+            var sizing = caption.gameObject.AddComponent<LayoutElement>();
+            sizing.minWidth = 210;
+            sizing.flexibleWidth = 2;
+            Button(entry.Button, () => { entry.Apply?.Invoke(); Draw(); }, enabled: entry.Apply != null, parent: row);
         }
 
         private InputField InputRow(string name, string value)

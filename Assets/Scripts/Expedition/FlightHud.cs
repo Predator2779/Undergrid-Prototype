@@ -60,10 +60,10 @@ namespace Undergrid.Expedition
             Fill(new Rect(18, 18, 179, 54), Ink);
             Text(new Rect(31, 21, 147, 15), "КРЕДИТЫ", Dim, _small);
             Text(new Rect(31, 34, 148, 32), cargo.Credits.ToString("N0"), Mint, _large);
-            if (cargo.OnBoard) return;
+            if (cargo.OnBoard && !_flight.InsideCarrier) return;
             int load = Mathf.RoundToInt(cargo.PackCount * 100f / cargo.PackSize);
             Fill(new Rect(18, 73, 179, 27), Ink);
-            Text(new Rect(31, 75, 120, 21), "Ранец", Dim, _small);
+            Text(new Rect(31, 75, 123, 21), "Загруженность", Dim, _small);
             Text(new Rect(118, 75, 65, 21), $"{load}%", load >= 100 ? Amber : Color.white, _right);
         }
 

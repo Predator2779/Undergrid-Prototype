@@ -30,8 +30,8 @@ namespace Undergrid.Expedition
         private readonly Dictionary<CargoKind, int> _warehouse = new();
 
         public enum Place { Pack, Hold, Warehouse }
-        public int PackSize { get; }
-        public int HoldSize { get; }
+        public int PackSize { get; private set; }
+        public int HoldSize { get; private set; }
         public int WarehouseSize { get; private set; }
         public int PackCount => Total(_pack);
         public int HoldCount => Total(_hold);
@@ -183,6 +183,8 @@ namespace Undergrid.Expedition
 
         public void Recharge() => Charge = 100;
         internal void ExpandWarehouse() => WarehouseSize += 40;
+        internal void ExpandPack() => PackSize++;
+        internal void ExpandHold() => HoldSize += 5;
 
         internal bool TrySpend(int amount)
         {

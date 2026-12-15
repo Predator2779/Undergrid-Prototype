@@ -5,10 +5,10 @@ namespace Undergrid.Expedition
     /// <summary>Проигрывает короткие синтезированные сигналы взаимодействия и учитывает громкость эффектов.</summary>
     internal sealed class FlightSounds
     {
-        internal enum Cue { Tool, Pickup, Scan, Lock, ToolOre }
+        internal enum Cue { Tool, Pickup, Scan, Lock, ToolOre, Drill, Laser, Break }
         private const int SampleRate = 24000;
         private readonly AudioSource _source;
-        private readonly AudioClip[] _clips = new AudioClip[(int)Cue.ToolOre + 1];
+        private readonly AudioClip[] _clips = new AudioClip[(int)Cue.Break + 1];
 
         internal FlightSounds(GameObject root)
         {
@@ -19,12 +19,15 @@ namespace Undergrid.Expedition
             _clips[(int)Cue.Pickup] = Create("Приёмка", 0.16f, 480, 880, 0.06f);
             _clips[(int)Cue.Scan] = Create("Скан", 0.24f, 300, 765, 0.03f);
             _clips[(int)Cue.ToolOre] = Create("Удар по жиле", 0.11f, 460, 180, 0.41f);
+            _clips[(int)Cue.Drill] = Create("Бур", 0.12f, 115, 82, 0.17f);
+            _clips[(int)Cue.Laser] = Create("Лазер", 0.15f, 255, 452, 0.04f);
+            _clips[(int)Cue.Break] = Create("Рассыпание породы", 0.15f, 100, 54, 0.23f);
             _clips[(int)Cue.Lock] = Create("Фиксация", 0.135f, 128, 62, 0.42f);
         }
 
         internal void Play(Cue cue)
         {
-            if (_source) _source.PlayOneShot(_clips[(int)cue], (cue is Cue.Tool or Cue.ToolOre ? 0.49f : 0.70f) * RunMenu.Effects);
+            if (_source) _source.PlayOneShot(_clips[(int)cue], (cue is Cue.Tool or Cue.ToolOre or Cue.Drill or Cue.Laser or Cue.Break ? 0.36f : 0.70f) * RunMenu.Effects);
         }
 
         private static AudioClip Create(string name, float duration, float start, float end, float grit)

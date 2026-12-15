@@ -75,11 +75,22 @@ Shader "Undergrid/Asteroid Shell"
                 half3 crust = _ShellTint.rgb + relief + face + rim - seam + input.uv.y * 0.025;
                 if (input.uv.z > 0.5)
                 {
-                    half3 backing = _ShellTint.rgb * (0.25 + 0.12 * strata + 0.19 * bevel);
+                    half3 backing = _ShellTint.rgb * (0.59 + 0.13 * strata + 0.12 * bevel + grain * 0.08);
                     return half4(backing, 1);
                 }
                 crust = lerp(crust, input.color.rgb, input.uv.x * (0.32 + fractures * 0.22));
-                half3 rock = lerp(crust, input.color.rgb + rim * 0.6 - seam, max(dug, scan));
+                half exposed = max(dug, scan);
+                half3 mineral = input.color.rgb * (0.76 + relief * 2.6 + face * 1.5) + rim * 0.67 - seam;
+                half facet = sin(dot(local, float2(31, 44)) + strata * 1.45);
+                half polish = smoothstep(0.65, 0.98, sin(p.x * 17 - p.y * 12 + _Time.y * 1.6));
+                half glint = smoothstep(0.92, 0.995, sin(dot(input.cell, float2(65, 91)) + _Time.y * 2.2));
+                half metal = step(0.2, input.color.a) * (1 - step(0.8, input.color.a));
+                half crystal = step(0.8, input.color.a);
+                mineral += metal * (0.09 * polish + 0.13 * glint * (1 - bevel));
+                half3 sheen = lerp(half3(0.06, 0.24, 0.27), half3(0.35, 0.17, 0.38),
+                    0.5 + 0.5 * sin(p.x * 9 + p.y * 7 + _Time.y * 1.2));
+                mineral += crystal * (sheen * (0.17 + 0.28 * facet * facet) + glint * 0.39 * (1 - bevel));
+                half3 rock = lerp(crust, mineral, exposed);
                 if (_Tool.z > 0 && distance(input.cell, _Tool.xy) < 0.0001)
                 {
                     half fill = 1 - smoothstep(_Tool.z * 0.88, _Tool.z * 0.88 + 0.035, bevelDist);

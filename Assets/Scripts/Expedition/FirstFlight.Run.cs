@@ -56,7 +56,8 @@ namespace Undergrid.Expedition
                 options = RunArchive.Options ?? new RunArchive.WorldOptions(),
                 bodies = _field.CaptureBodies(), drops = _effects.CaptureDrops(), stacks = stacks,
                 credits = Cargo.Credits, charge = Cargo.Charge, oxygen = _oxygen, fuel = Fuel,
-                warehouseCapacity = Cargo.WarehouseSize, upgrades = Contract.GearMask,
+                warehouseCapacity = Cargo.WarehouseSize, upgrades = Contract.GearMask, gearLevels = Contract.CaptureLevels(),
+                acceptedJobs = _acceptedJobs, trackedJobs = _trackedJobs,
                 journal = _journal, mined = _mined, sold = Cargo.UnitsSold, recovered = _recovered,
                 crystalsSold = Cargo.CrystalUnitsSold, surveyedCrystalloid = _surveyedCrystalloid,
                 reinforced = Contract.Reinforced, completed = Contract.Completed, emergencyUsed = _emergencyUsed,
@@ -76,7 +77,11 @@ namespace Undergrid.Expedition
         {
             _field.RestoreBodies(saved.bodies, saved.version);
             int warehouse = saved.version < 7 ? Mathf.Max(0, saved.warehouseCapacity - 80) + Sortie.ExpeditionWarehouse : saved.warehouseCapacity;
-            Cargo = new Sortie(_packSize, _holdSize, Mathf.Max(1, warehouse));
+            Contract.Restore(saved.reinforced, saved.completed, saved.upgrades, saved.gearLevels);
+            Cargo = new Sortie(_packSize + Contract.Level(RecoveryContract.Gear.Pack),
+                _holdSize + 5 * Contract.Level(RecoveryContract.Gear.Hold), Mathf.Max(1, warehouse));
+            _acceptedJobs = saved.acceptedJobs;
+            _trackedJobs = saved.trackedJobs;
             _journal = saved.journal;
             _mined = saved.mined;
             _recovered = saved.recovered;
@@ -84,7 +89,6 @@ namespace Undergrid.Expedition
             Cargo.RestoreState(saved.credits, saved.charge, saved.mode is 0 or 1, saved.sold, saved.crystalsSold);
             foreach (RunArchive.Stack stack in saved.stacks)
                 Cargo.RestoreStack((Sortie.Place)stack.place, new CargoKind(stack.id, stack.name, stack.value), stack.count);
-            Contract.Restore(saved.reinforced, saved.completed, saved.upgrades);
             _emergencyUsed = saved.emergencyUsed;
             Fuel = saved.fuel;
             Hull = saved.version >= 7 ? Mathf.Clamp(saved.hull, 0, 100) : 100;

@@ -56,24 +56,25 @@ namespace Undergrid.Expedition
             _vapor = CreateVapor();
         }
 
-        internal void Aim(bool visible, Vector2 origin, Vector2 end, RockCell target, float progress)
+        internal void Aim(bool visible, Vector2 origin, Vector2 end, RockCell target, float progress, FirstFlight.MiningTool tool)
         {
             Vector2 ray = end - origin;
             Vector2 direction = ray.normalized;
             float distance = ray.magnitude;
 
-            Color tint = progress > 0 ? SaleColor : ScanColor;
+            bool laser = tool == FirstFlight.MiningTool.Cutter && progress > 0;
+            Color tint = laser ? new Color(0.39f, 0.96f, 1f) : progress > 0 ? SaleColor : ScanColor;
             for (int i = 0; i < _dashes.Length; i++)
             {
                 float start = 0.26f + i * DashPeriod;
                 LineRenderer dash = _dashes[i];
-                dash.enabled = visible && start < distance;
+                dash.enabled = visible && start < distance && (!laser || i == 0);
                 if (!dash.enabled) continue;
                 float flash = ToolFlash();
-                dash.widthMultiplier = Mathf.Lerp(0.018f, 0.031f, flash);
+                dash.widthMultiplier = laser ? Mathf.Lerp(0.032f, 0.061f, flash) : Mathf.Lerp(0.018f, 0.031f, flash);
                 dash.startColor = dash.endColor = Color.Lerp(tint, Color.white, flash * 0.7f);
                 dash.SetPosition(0, origin + start * direction);
-                dash.SetPosition(1, origin + Mathf.Min(start + DashLength, distance) * direction);
+                dash.SetPosition(1, laser ? end : origin + Mathf.Min(start + DashLength, distance) * direction);
             }
 
             Asteroid asteroid = visible && target != null && target.Active && progress > 0 ? target.Owner : null;
@@ -181,17 +182,26 @@ namespace Undergrid.Expedition
 
         internal void Play(FlightSounds.Cue cue) => _audio.Play(cue);
 
-        internal void ToolHit(Vector2 center, Vector2 miner, Color tint, bool ore)
+        internal void ToolHit(Vector2 center, Vector2 miner, Color tint, bool ore, FirstFlight.MiningTool tool)
         {
-            _toolFlashUntil = Time.time + 0.105f;
-            Play(ore ? FlightSounds.Cue.ToolOre : FlightSounds.Cue.Tool);
+            _toolFlashUntil = Time.time + 0.16f;
+            Play(tool switch
+            {
+                FirstFlight.MiningTool.Drill => FlightSounds.Cue.Drill,
+                FirstFlight.MiningTool.Cutter => FlightSounds.Cue.Laser,
+                _ => ore ? FlightSounds.Cue.ToolOre : FlightSounds.Cue.Tool
+            });
             Vector2 outward = (miner - center).normalized;
-            for (int i = 0; i < 6; i++)
-                Emit(center, outward * Random.Range(0.8f, 3.2f) + Random.insideUnitCircle * 1.0f,
-                    Color.Lerp(tint, SaleColor, 0.7f), Random.Range(0.08f, 0.18f), Random.Range(0.035f, 0.063f));
+            Color flash = tool == FirstFlight.MiningTool.Cutter ? ScanColor : SaleColor;
+            int particles = tool == FirstFlight.MiningTool.Drill ? 14 : 9;
+            float spread = tool == FirstFlight.MiningTool.Drill ? 1.65f : 0.9f;
+            if (tool == FirstFlight.MiningTool.Cutter) Pulse(center, flash, 0.24f);
+            for (int i = 0; i < particles; i++)
+                Emit(center, outward * Random.Range(1.0f, 3.5f) + Random.insideUnitCircle * spread,
+                    Color.Lerp(tint, flash, 0.68f), Random.Range(0.10f, 0.23f), Random.Range(0.042f, 0.075f));
         }
 
-        private float ToolFlash() => Mathf.Clamp01((_toolFlashUntil - Time.time) / 0.105f);
+        private float ToolFlash() => Mathf.Clamp01((_toolFlashUntil - Time.time) / 0.16f);
 
         internal void Release()
         {
@@ -276,8 +286,8 @@ namespace Undergrid.Expedition
         {
             Vector2 outward = (miner - center).normalized;
             float radius = Mathf.Clamp(diameter * 1.9f, 0.2f, 0.64f);
-            if (ore || split) Pulse(center, Color.Lerp(tint, SaleColor, 0.28f), split ? 0.95f : radius);
-            int count = split ? 24 : ore ? 15 : 10;
+            Pulse(center, Color.Lerp(tint, SaleColor, 0.30f), split ? 0.95f : radius);
+            int count = split ? 26 : ore ? 18 : 13;
             for (int i = 0; i < count; i++)
             {
                 bool chip = i % 3 == 0;
@@ -286,7 +296,7 @@ namespace Undergrid.Expedition
                     chip ? 0.31f : 0.23f, chip ? 0.072f : 0.046f);
             }
 
-            float distance = split ? 0.11f : Mathf.Clamp(diameter * 0.20f, 0.026f, 0.072f);
+            float distance = split ? 0.12f : Mathf.Clamp(diameter * 0.27f, 0.036f, 0.084f);
             _kickTween?.Kill();
             MiningKick = outward * distance;
             _kickTween = DOVirtual.Float(1, 0, 0.17f, value => MiningKick = outward * (distance * value))

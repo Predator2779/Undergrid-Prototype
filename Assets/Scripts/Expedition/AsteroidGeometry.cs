@@ -161,6 +161,14 @@ namespace Undergrid.Expedition
                 }
             }
 
+            if (layout.Variation > 0)
+                foreach (var slot in slots)
+                {
+                    if (slot.Value.ExtraSlots == null && slot.Value.Diameter >= layout.Scale * 0.99f) continue;
+                    AddFace(HexLayout.KeyCenter(slot.Key), layout.Center(slot.Key), layout.Scale,
+                        new Color32(0, 0, 0, 255), new Vector4(0, 0, 1, 0.5f));
+                }
+
             foreach (RockCell cell in cells.Values)
             {
                 var key = cell.Key;
@@ -169,7 +177,14 @@ namespace Undergrid.Expedition
                 float clue = cell.Fracture || plating ? 1f :
                     boundary && cell.Material.Value > 0 && (key.q - 3 * key.r) % 9 == 0 ? 0.38f : 0f;
                 float grain = Mathf.PerlinNoise(key.q * 0.72f + 50, key.r * 0.56f + 20);
-                AddFace(HexLayout.KeyCenter(key), cell.Center, cell.Diameter, cell.Tint,
+                Color32 tint = cell.Tint;
+                tint.a = (byte)(RecoveryContract.MineralSkill(cell.Material.Id) switch
+                {
+                    RecoveryContract.Gear.Metallurgy => 128,
+                    RecoveryContract.Gear.Crystals => 255,
+                    _ => 0
+                });
+                AddFace(HexLayout.KeyCenter(key), cell.Center, cell.Diameter, tint,
                     new Vector4(clue, boundary ? 1 : 0, 0, grain));
             }
 
@@ -186,7 +201,8 @@ namespace Undergrid.Expedition
             foreach (var key in body.Caves)
             {
                 if (slots.ContainsKey(key) || excavated.Contains(key) ||
-                    !HexConnectivity.SupportsBacking(key, isSolid, isVoid, backingGap)) continue;
+                    !HexConnectivity.SupportsBacking(key, isSolid, isVoid, backingGap * 2) &&
+                    (body.IsFragment || excavated.Count > 0)) continue;
                 AddFace(HexLayout.KeyCenter(key), layout.Center(key), layout.Scale, new Color32(0, 0, 0, 255),
                     new Vector4(0, 0, 1, 0.5f));
             }

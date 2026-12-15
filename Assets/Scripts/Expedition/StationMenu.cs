@@ -401,38 +401,72 @@ namespace Undergrid.Expedition
             }
         }
 
-        private void DrawGear()
+private void DrawGear()
         {
             var panel = Box(_content, "Оборудование", new Rect(0.035f, 0.113f, 0.93f, 0.608f), Card);
-            GearRow(panel, 0, "Усиленный трос", $"Грузоподъёмность  {_baseCapacity:0.#} → {_reinforcedCapacity:0.#} т",
-                _contract.UpgradePrice, _contract.Reinforced, () => _contract.TryBuyReinforcement(_cargo));
-            GearRow(panel, 1, "Магнит ранца", "Радиус подбора ×1,65", RecoveryContract.Gear.Magnet);
-            GearRow(panel, 2, "Горный бур", "2 · Быстро проходит твёрдую руду", RecoveryContract.Gear.Drill);
-            GearRow(panel, 3, "Маневровые двигатели", "Разгон перевозчика +35%", RecoveryContract.Gear.Drive);
-            GearRow(panel, 4, "Модуль склада", "+40 ед. хранения и увеличенная зона переработки", RecoveryContract.Gear.Warehouse);
-            GearRow(panel, 5, "Импульсный резак", "3 · Срезает до трёх соседних блоков", RecoveryContract.Gear.Cutter);
-            GearRow(panel, 6, "Запас кислорода", "На 65% больше времени вне станции", RecoveryContract.Gear.Air);
-            GearRow(panel, 7, "Аккумулятор ранца", "Расход заряда на 40% ниже", RecoveryContract.Gear.Battery);
-            GearRow(panel, 8, "Бронеплиты", "Урон от столкновений на 30% ниже", RecoveryContract.Gear.Armor);
+            for (int i = 0; i < GearGroups.Length; i++)
+            {
+                int group = i;
+                Action(panel, new Rect(0.025f + i * 0.192f, 0.86f, 0.184f, 0.105f), GearGroups[i].title,
+                    () => { _gearGroup = group; Refresh(); }, _gearGroup == i, tab: true);
+            }
+            int row = 0;
+            foreach (var item in GearGroups[_gearGroup].items)
+                GearRow(panel, row++, item.name, item.detail, item.gear);
         }
 
-        private void GearRow(RectTransform parent, int row, string name, string detail, RecoveryContract.Gear gear) =>
-            GearRow(parent, row, name, detail, RecoveryContract.GearPrice(gear), _contract.HasGear(gear),
-                () => _contract.TryBuyGear(_cargo, gear));
-
-        private void GearRow(RectTransform parent, int row, string name, string detail, int price, bool installed,
-            System.Func<bool> purchase)
+        private int _gearGroup;
+        private static readonly (string title, (RecoveryContract.Gear gear, string name, string detail)[] items)[] GearGroups =
         {
-            float y = 0.89f - 0.106f * row;
-            var strip = Box(parent, name, new Rect(0.027f, y, 0.946f, 0.10f), Border);
-            Text(strip, new Rect(0.03f, 0.41f, 0.62f, 0.56f), name, 19, TextColor, bold: true);
-            Text(strip, new Rect(0.03f, 0.04f, 0.64f, 0.44f), detail, 15, Secondary);
-            if (installed || _cargo.Credits < price)
+            ("Навыки", new[]
+            {
+                (RecoveryContract.Gear.Geology, "Геология", "Быстрее добывает породу и уголь"),
+                (RecoveryContract.Gear.Metallurgy, "Металлургия", "Ускоряет добычу металлов · бур на II уровне"),
+                (RecoveryContract.Gear.Crystals, "Кристаллы", "Ускоряет добычу кристаллов · лазер на III уровне или после К-17")
+            }),
+            ("Добыча", new[]
+            {
+                (RecoveryContract.Gear.Reach, "Рабочий радиус", "Дальность добычи всех инструментов"),
+                (RecoveryContract.Gear.Speed, "Скорость добычи", "Ускоряет обработку всех пород"),
+                (RecoveryContract.Gear.Area, "Лазерный импульс", "Повышает дальность и число соседних блоков"),
+                (RecoveryContract.Gear.Scanner, "Сканер", "Увеличивает дальность, радиус и время раскрытия")
+            }),
+            ("Скафандр", new[]
+            {
+                (RecoveryContract.Gear.Magnet, "Магнит", "Увеличивает радиус сбора"),
+                (RecoveryContract.Gear.Pack, "Ранец", "+1 ед. груза за уровень"),
+                (RecoveryContract.Gear.Air, "Кислород", "Больше времени вне станции"),
+                (RecoveryContract.Gear.Battery, "Аккумулятор", "Ранец медленнее расходует заряд"),
+                (RecoveryContract.Gear.Jetpack, "Сопла ранца", "Усиливают разгон в невесомости")
+            }),
+            ("Корабль", new[]
+            {
+                (RecoveryContract.Gear.Tow, "Усиленный трос", "Первый уровень для К-17, следующие дают +4 т"),
+                (RecoveryContract.Gear.Drive, "Двигатели", "Увеличивают ускорение"),
+                (RecoveryContract.Gear.Fuel, "Топливная система", "Уменьшает расход топлива"),
+                (RecoveryContract.Gear.Armor, "Броня", "Снижает урон от столкновений"),
+                (RecoveryContract.Gear.Hold, "Трюм", "+5 ед. груза за уровень")
+            }),
+            ("Станция", new[]
+            {
+                (RecoveryContract.Gear.Warehouse, "Склад и приёмка", "+40 ед. на складе и растёт допустимый размер глыбы")
+            })
+        };
+
+        private void GearRow(RectTransform parent, int row, string name, string detail, RecoveryContract.Gear gear)
+        {
+            int rank = _contract.Level(gear);
+            int price = _contract.NextGearPrice(gear);
+            float y = 0.68f - 0.154f * row;
+            var strip = Box(parent, name, new Rect(0.027f, y, 0.946f, 0.14f), Border);
+            Text(strip, new Rect(0.03f, 0.46f, 0.60f, 0.50f), $"{name}   {rank}/{RecoveryContract.MaxGearLevel}", 20, TextColor, bold: true);
+            Text(strip, new Rect(0.03f, 0.07f, 0.64f, 0.41f), detail, 16, Secondary);
+            if (price == 0 || _cargo.Credits < price)
                 Text(strip, new Rect(0.68f, 0.12f, 0.29f, 0.76f),
-                    installed ? "Установлено" : $"{price} кр. · не хватает", 17, Secondary, TextAnchor.MiddleCenter);
+                    price == 0 ? "Макс. уровень" : $"{price} кр. · не хватает", 17, Secondary, TextAnchor.MiddleCenter);
             else Action(strip, new Rect(0.71f, 0.15f, 0.27f, 0.70f), $"Купить · {price} кр.", () =>
             {
-                if (purchase()) _confirmed?.Invoke();
+                if (_contract.TryBuyGear(_cargo, gear)) _confirmed?.Invoke();
                 Refresh();
             }, true);
         }

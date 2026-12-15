@@ -10,6 +10,12 @@ namespace Undergrid.Expedition
         private const float WalkSpeed = 1.85f;
         private const float AlignmentSpeed = 105f;
         private const float NormalDamping = 6f;
+        private const float HopReturnAcceleration = 7.5f;
+        private const float LongJumpAfter = 0.28f;
+        private Rigidbody2D _hopSupport;
+        private Vector2 _hopNormal;
+        private float _hopElapsed, _coastAfterJump;
+        private bool _shortHop;
         private Vector2 _surfaceUp;
         private Rigidbody2D _lastGround;
         private float _groundAngle;
@@ -27,6 +33,7 @@ namespace Undergrid.Expedition
         private Rigidbody2D _ground;
 
         internal Rigidbody2D Ground => Walking ? _ground : null;
+        internal bool IsHopping => _hopSupport;
         internal bool Walking => _ground && _ground.gameObject.activeInHierarchy;
 
         internal ProspectorMotor(Rigidbody2D body, OreField field)
@@ -45,12 +52,28 @@ namespace Undergrid.Expedition
             _normal = _surfaceUp = Vector2.up;
             _lastGround = null;
             _releaseTime = 0;
+            _hopSupport = null;
+            _coastAfterJump = 0;
             _body.rotation = 0;
         }
 
         internal void Move(Vector2 input, bool land, bool boost, float turn,
-            float speed, float surfaceTolerance, bool powered = true, bool emergency = false)
+            float speed, float surfaceTolerance, bool powered = true, bool emergency = false,
+            bool jump = false, bool holdJump = false, float jetPower = 1f)
         {
+            if (Walking && jump && powered && !boost)
+            {
+                _hopSupport = _ground;
+                _hopNormal = _ground.transform.InverseTransformDirection(_surfaceUp);
+                _hopElapsed = 0;
+                _shortHop = false;
+                Vector2 tangential = -Vector2.Perpendicular(_surfaceUp) * input.x * WalkSpeed;
+                _body.linearVelocity = _ground.GetPointVelocity(_body.position) + _surfaceUp * 1.65f + tangential;
+                _ground = null;
+            }
+            if (_hopSupport && !(boost && powered) && ContinueHop(holdJump, turn)) return;
+            _hopSupport = null;
+
             if (Walking && (boost && powered || emergency))
             {
                 Vector2 direction = (_surfaceUp * Mathf.Max(0.6f, 1f + input.y * 0.45f)
@@ -96,9 +119,42 @@ namespace Undergrid.Expedition
 
             if (turn != 0) _body.MoveRotation(_body.rotation + turn);
             Vector2 gravity = _field.GravityAt(_body.position);
+            if (_coastAfterJump > 0) _coastAfterJump -= Time.fixedDeltaTime;
+            if (_coastAfterJump > 0 && !boost && input.sqrMagnitude < 0.01f)
+            {
+                _body.AddForce(gravity * _body.mass);
+                Thrust = Vector2.zero;
+                return;
+            }
             Thrust = boost
-                ? Accelerate(_body, input, _body.transform.up, gravity, 7.5f)
+                ? Accelerate(_body, input, _body.transform.up, gravity, 7.5f * jetPower)
                 : Steer(_body, input * speed, gravity, 8f);
+        }
+
+        private bool ContinueHop(bool holdJump, float turn)
+        {
+            if (!_hopSupport.gameObject.activeInHierarchy) return false;
+            _hopElapsed += Time.fixedDeltaTime;
+            _shortHop |= !holdJump;
+            Vector2 up = _hopSupport.transform.TransformDirection(_hopNormal);
+            if (!_shortHop && _hopElapsed >= LongJumpAfter)
+            {
+                _coastAfterJump = 0.85f;
+                _releaseTime = Time.fixedTime + 0.22f;
+                return false;
+            }
+
+            Vector2 relative = _body.linearVelocity - _hopSupport.GetPointVelocity(_body.position);
+            if (_shortHop && _hopElapsed >= 0.16f && Vector2.Dot(relative, up) <= 0f)
+            {
+                FindSupport();
+                if (Walking || _hopElapsed > 1.1f) return false;
+            }
+            float acceleration = _shortHop ? -HopReturnAcceleration : _hopElapsed > 0.08f ? 8f : 0f;
+            _body.AddForce(up * (acceleration * _body.mass));
+            if (turn != 0) _body.MoveRotation(_body.rotation + turn);
+            Thrust = Vector2.zero;
+            return true;
         }
 
         private Vector2 SampleHorizon()

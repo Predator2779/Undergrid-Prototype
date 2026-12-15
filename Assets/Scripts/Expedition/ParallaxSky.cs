@@ -44,6 +44,7 @@ namespace Undergrid.Expedition
         internal void Follow(Camera camera)
         {
             if (!_view) return;
+            _material.SetFloat("_SkyTime", Time.unscaledTime);
             Vector3 center = camera.transform.position;
             _view.transform.position = new Vector3(center.x, center.y, 5);
         }
