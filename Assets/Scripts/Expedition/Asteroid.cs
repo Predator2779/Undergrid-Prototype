@@ -10,6 +10,7 @@ namespace Undergrid.Expedition
     {
         private const float CellInertia = 0.1f;
         internal readonly Dictionary<(int q, int r), RockCell> Cells = new();
+        internal readonly HashSet<(int q, int r)> Excavated = new();
         internal AsteroidSurvey Survey { get; set; }
         internal AsteroidGeometry Geometry { get; set; }
         internal float CellScale { get; set; }
@@ -68,7 +69,7 @@ namespace Undergrid.Expedition
                 Radius = Mathf.Max(Radius, offset.magnitude + 0.5f * field.CellScale);
             }
 
-            Geometry.Rebuild(Cells, CellScale);
+            Geometry.Rebuild(Cells, Excavated, CellScale);
             Body.mass = mass;
             Body.centerOfMass = center;
             Body.inertia = inertia;

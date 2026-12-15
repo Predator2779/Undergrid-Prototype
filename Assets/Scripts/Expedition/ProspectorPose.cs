@@ -6,8 +6,7 @@ namespace Undergrid.Expedition
     internal sealed class ProspectorPose
     {
         private readonly SpriteRenderer _view;
-        private float _landing;
-        private float _stride;
+        private float _lean;
 
         internal bool Flip { get => _view.flipX; set => _view.flipX = value; }
 
@@ -24,20 +23,11 @@ namespace Undergrid.Expedition
             source.enabled = false;
         }
 
-        internal void Land() => _landing = 1;
-
-        internal void Draw(bool walking, float move, bool boost, float mining)
+        internal void Draw(Vector2 localThrust)
         {
-            float pace = walking ? Mathf.Abs(move) : 0;
-            _stride += Time.deltaTime * (pace > 0.1f ? 15 : 3);
-            _landing = Mathf.MoveTowards(_landing, 0, Time.deltaTime * 6);
-            float bob = Mathf.Sin(_stride);
-            float tool = mining > 0 ? Mathf.Sin(Time.time * 34) : 0;
-            float stretch = (boost && !walking ? 0.13f : 0) - 0.18f * _landing;
-            var pivot = _view.transform;
-            pivot.localPosition = new Vector3(tool * 0.018f, Mathf.Abs(bob) * pace * 0.041f + 0.012f * bob, 0);
-            pivot.localScale = new Vector3(1 - stretch * 0.55f, 1 + stretch + bob * 0.024f, 1);
-            pivot.localRotation = Quaternion.Euler(0, 0, move * pace * -9 + tool * 8);
+            float desired = Mathf.Clamp(-localThrust.x * 2f, -11f, 11f);
+            _lean = Mathf.Lerp(_lean, desired, 1 - Mathf.Exp(-11f * Time.deltaTime));
+            _view.transform.localRotation = Quaternion.Euler(0, 0, _lean);
         }
     }
 }

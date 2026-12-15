@@ -124,9 +124,32 @@ namespace Undergrid.Expedition
                 body.Cells.Remove(key);
             }
 
+            SetDepositHardness(body);
             body.Recalculate(this);
             body.Body.linearVelocity = Quaternion.Euler(0, 0, index * 60) * _drift;
             body.Body.angularVelocity = _spin * (index % 2 == 0 ? 1 : -1);
+        }
+
+        private static void SetDepositHardness(Asteroid body)
+        {
+            var ores = new Dictionary<ElementDefinition, HashSet<(int q, int r)>>();
+            foreach (RockCell cell in body.Cells.Values)
+            {
+                if (cell.Material.Value == 0) continue;
+                if (!ores.TryGetValue(cell.Material, out var keys))
+                {
+                    keys = new HashSet<(int q, int r)>();
+                    ores.Add(cell.Material, keys);
+                }
+                keys.Add(cell.Key);
+            }
+
+            foreach (var ore in ores)
+            foreach (var vein in HexConnectivity.Partition(ore.Value))
+            {
+                float multiplier = vein.Count >= 7 ? 1.35f : vein.Count >= 3 ? 1.16f : 1f;
+                foreach (var key in vein) body.Cells[key].MiningSeconds = ore.Key.DigTime * multiplier;
+            }
         }
 
         private void AddFracturedSpur(Asteroid body, int radius, bool guaranteed)
@@ -166,6 +189,7 @@ namespace Undergrid.Expedition
             piece.DisplayName = RockNames[profile];
             piece.Survey = new AsteroidSurvey(_shellShader, survey);
             piece.Survey.Material.SetColor("_ShellTint", ShellColors[profile]);
+            piece.Survey.Material.SetFloat("_CellScale", _hexScale);
             piece.Geometry = new AsteroidGeometry(root, piece.Survey.Material);
             piece.IsFragment = survey != null;
             _bodies.Add(piece);
@@ -278,6 +302,7 @@ namespace Undergrid.Expedition
             if (material.Value > 0) RemainingOre--;
             cell.Active = false;
             source.Cells.Remove(cell.Key);
+            source.Excavated.Add(cell.Key);
             Split(source);
             return true;
         }
@@ -300,6 +325,7 @@ namespace Undergrid.Expedition
             for (int i = 1; i < groups.Count; i++)
             {
                 Asteroid piece = CreateBody(source.transform.position, source.transform.rotation, source.Profile, source.Survey);
+                piece.Excavated.UnionWith(source.Excavated);
                 foreach (var key in groups[i])
                 {
                     RockCell cell = source.Cells[key];

@@ -58,12 +58,13 @@ namespace Undergrid.Expedition
             return cell != null;
         }
 
-        internal void Rebuild(Dictionary<(int q, int r), RockCell> cells, float scale)
+        internal void Rebuild(Dictionary<(int q, int r), RockCell> cells, HashSet<(int q, int r)> excavated, float scale)
         {
             var vertices = new List<Vector3>(cells.Count * 6);
             var triangles = new List<int>(cells.Count * 12);
             var colors = new List<Color32>(cells.Count * 6);
-            var shell = new List<Vector2>(cells.Count * 6);
+            var shell = new List<Vector4>(cells.Count * 6);
+            var centers = new List<Vector2>(cells.Count * 6);
             var edges = new Dictionary<Vector2Int, Vector2Int>();
             foreach (var pair in cells)
             {
@@ -85,7 +86,38 @@ namespace Undergrid.Expedition
                 }
                 float clue = pair.Value.Fracture ? 1f :
                     boundary && pair.Value.Material.Value > 0 && (key.q - 3 * key.r) % 9 == 0 ? 0.38f : 0f;
-                for (int i = 0; i < Corners.Length; i++) shell.Add(new Vector2(clue, boundary ? 1 : 0));
+                float grain = Mathf.PerlinNoise(key.q * 0.72f + 50, key.r * 0.56f + 20);
+                Vector2 localCenter = ToLocal(center, scale);
+                for (int i = 0; i < Corners.Length; i++)
+                {
+                    shell.Add(new Vector4(clue, boundary ? 1 : 0, 0, grain));
+                    centers.Add(localCenter);
+                }
+                for (int i = 1; i < 5; i++)
+                {
+                    triangles.Add(start);
+                    triangles.Add(start + i);
+                    triangles.Add(start + i + 1);
+                }
+            }
+
+            // Задняя стенка существует только у ячейки, которую ещё обрамляет данный фрагмент.
+            foreach (var key in excavated)
+            {
+                int supports = 0;
+                foreach (var neighbor in Neighbors)
+                    if (cells.ContainsKey((key.q + neighbor.q, key.r + neighbor.r))) supports++;
+                if (supports < 3) continue;
+
+                int start = vertices.Count;
+                Vector2Int center = KeyCenter(key);
+                for (int i = 0; i < Corners.Length; i++)
+                {
+                    vertices.Add(ToLocal(center + Corners[i], scale));
+                    colors.Add(new Color32(0, 0, 0, 255));
+                    shell.Add(new Vector4(0, 0, 1, 0.5f));
+                    centers.Add(ToLocal(center, scale));
+                }
                 for (int i = 1; i < 5; i++)
                 {
                     triangles.Add(start);
@@ -98,6 +130,7 @@ namespace Undergrid.Expedition
             _mesh.SetVertices(vertices);
             _mesh.SetColors(colors);
             _mesh.SetUVs(0, shell);
+            _mesh.SetUVs(1, centers);
             _mesh.SetTriangles(triangles, 0, true);
             UpdateOutlines(edges, scale);
         }
@@ -140,11 +173,13 @@ namespace Undergrid.Expedition
         internal readonly bool Fracture;
         internal Asteroid Owner;
         internal bool Active = true;
+        internal float MiningSeconds;
 
         internal RockCell((int q, int r) key, ElementDefinition material, Color tint, Asteroid owner, bool fracture)
         {
             Key = key;
             Material = material;
+            MiningSeconds = material.DigTime;
             Tint = tint;
             Owner = owner;
             Fracture = fracture;

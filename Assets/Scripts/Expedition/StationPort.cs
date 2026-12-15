@@ -25,7 +25,7 @@ namespace Undergrid.Expedition
         internal Vector2 Dock => _root.TransformPoint(new Vector2(1.7f, SurfaceY + 1.21f));
         internal Vector2 Terminal => _root.TransformPoint(new Vector2(TerminalX, SurfaceY + 0.55f));
 
-        internal StationPort(Transform station, int supportLayer)
+        internal StationPort(Transform station, int supportLayer, UnityEngine.Events.UnityAction confirmed)
         {
             _root = station;
             _panel = Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, 1, 1), Vector2.one * 0.5f, 1);
@@ -39,6 +39,9 @@ namespace Undergrid.Expedition
             ground.AddComponent<BoxCollider2D>().size = new Vector2(PadWidth, PadHeight);
             _dockLight = Renderer("Посадочные огни", new Vector2(1.7f, SurfaceY + 0.025f),
                 new Vector2(3.2f, 0.055f), IdleLight, 2);
+            for (int i = 0; i < 10; i++)
+                Renderer("Разметка настила", new Vector2(-5.4f + 1.2f * i, SurfaceY - 0.12f),
+                    new Vector2(0.52f, 0.028f), new Color(0.55f, 0.40f, 0.23f), 2);
 
             Renderer("Здание склада", new Vector2(TerminalX, SurfaceY + 0.68f),
                 new Vector2(2.15f, 1.36f), new Color(0.21f, 0.32f, 0.43f), 0);
@@ -48,7 +51,9 @@ namespace Undergrid.Expedition
                 new Vector2(0.54f, 0.76f), new Color(0.09f, 0.15f, 0.22f), 1);
             Renderer("Огонь терминала", new Vector2(TerminalX + 0.36f, SurfaceY + 0.55f),
                 new Vector2(0.12f, 0.12f), new Color(0.45f, 0.95f, 0.76f), 2);
-            _menu = new StationMenu(_root);
+            Renderer("Световая панель приёмки", new Vector2(TerminalX, SurfaceY + 1.06f),
+                new Vector2(1.55f, 0.10f), new Color(0.36f, 0.84f, 0.75f), 2);
+            _menu = new StationMenu(_root, confirmed);
         }
 
         internal bool IsBreathable(Vector2 point)

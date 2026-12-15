@@ -1,3 +1,4 @@
+using UnityAction = UnityEngine.Events.UnityAction;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -8,9 +9,9 @@ namespace Undergrid.Expedition
     /// <summary>Показывает полноэкранный терминал станции и применяет операции к грузовым отсекам.</summary>
     internal sealed class StationMenu
     {
-        private static readonly Color Ink = new(0.055f, 0.083f, 0.13f);
-        private static readonly Color Card = new(0.09f, 0.13f, 0.20f);
-        private static readonly Color Border = new(0.18f, 0.25f, 0.34f);
+        private static readonly Color Ink = new(0.046f, 0.066f, 0.095f);
+        private static readonly Color Card = new(0.072f, 0.103f, 0.148f);
+        private static readonly Color Border = new(0.125f, 0.181f, 0.245f);
         private static readonly Color Primary = new(0.39f, 0.91f, 0.77f);
         private static readonly Color TextColor = new(0.89f, 0.93f, 0.98f);
         private static readonly Color Secondary = new(0.64f, 0.72f, 0.83f);
@@ -19,6 +20,7 @@ namespace Undergrid.Expedition
         private readonly GameObject _canvas;
         private readonly RectTransform _panel;
         private readonly Font _font;
+        private readonly UnityAction _confirmed;
         private RectTransform _content;
         private Sortie _cargo;
         private RecoveryContract _contract;
@@ -32,8 +34,9 @@ namespace Undergrid.Expedition
         private string _message;
         internal bool Visible => _canvas && _canvas.activeSelf;
 
-        internal StationMenu(Transform station)
+        internal StationMenu(Transform station, UnityAction confirmed)
         {
+            _confirmed = confirmed;
             _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             _canvas = new GameObject("Терминал · интерфейс", typeof(RectTransform), typeof(Canvas),
                 typeof(CanvasScaler), typeof(GraphicRaycaster));
@@ -50,8 +53,8 @@ namespace Undergrid.Expedition
             Box(screen, "Затемнение", new Rect(0, 0, 1, 1), new Color(0.015f, 0.025f, 0.05f, 0.92f));
             _panel = Box(screen, "Панель терминала", new Rect(0.035f, 0.045f, 0.93f, 0.91f), Ink);
             Box(_panel, "Акцент", new Rect(0, 0.993f, 1, 0.007f), Primary);
-            Text(_panel, new Rect(0.035f, 0.89f, 0.52f, 0.075f), "Терминал станции", 37, TextColor, bold: true);
-            Text(_panel, new Rect(0.035f, 0.843f, 0.52f, 0.062f), "UNDERGRID  /  ПРИЁМКА И ХРАНЕНИЕ", 14, Secondary);
+            Text(_panel, new Rect(0.042f, 0.891f, 0.52f, 0.07f), "Приёмка и хранение", 35, TextColor, bold: true);
+            Text(_panel, new Rect(0.042f, 0.846f, 0.52f, 0.048f), "UNDERGRID  /  ТЕРМИНАЛ СТАНЦИИ", 14, Secondary);
             Action(_panel, new Rect(0.855f, 0.884f, 0.11f, 0.065f), "Закрыть", Hide);
 
             if (!Object.FindFirstObjectByType<EventSystem>())
@@ -96,7 +99,7 @@ namespace Undergrid.Expedition
                     _tab = tab;
                     _message = null;
                     Refresh();
-                }, _tab == i);
+                }, _tab == i, tab: true);
             }
             if (_tab == 2 || _tab == 4)
             {
@@ -128,7 +131,10 @@ namespace Undergrid.Expedition
                         Refresh();
                     }, _source == i, 16);
             }
-            Text(list, new Rect(0.045f, 0.67f, 0.9f, 0.1f), "РУДА", 14, Secondary, bold: true);
+            Text(list, new Rect(0.045f, 0.65f, 0.9f, 0.105f), "МАТЕРИАЛ", 13, Secondary, bold: true);
+            Text(list, new Rect(0.67f, 0.65f, 0.27f, 0.105f), "ОСТАТОК   ·   ЦЕНА", 13, Secondary, TextAnchor.MiddleRight, true);
+            Text(details, new Rect(0.08f, 0.914f, 0.84f, 0.065f),
+                _tab == 0 ? "ПРОДАЖА" : "ПЕРЕМЕЩЕНИЕ", 13, Secondary, bold: true);
 
             var place = (Sortie.Place)_source;
             var items = _cargo.Items(place);
@@ -136,14 +142,21 @@ namespace Undergrid.Expedition
             foreach (var stack in items.OrderBy(item => item.Key.Name))
             {
                 CargoKind kind = stack.Key;
-                Action(list, new Rect(0.045f, 0.55f - row++ * 0.125f, 0.91f, 0.105f),
-                    $"{kind.Name}     ×{stack.Value}     {kind.Value} кр. / ед.", () =>
+                bool active = _selected.HasValue && _selected.Value.Equals(kind);
+                var oreRow = Action(list, new Rect(0.045f, 0.55f - row++ * 0.125f, 0.91f, 0.105f),
+                    kind.Name, () =>
                     {
                         _selected = kind;
                         _quantity = 1;
                         _message = null;
                         Refresh();
-                    }, _selected.HasValue && _selected.Value.Equals(kind));
+                    }, active, labelVisible: false, tab: true);
+                Color stone = kind.Id == "copper" ? new Color(0.96f, 0.58f, 0.33f)
+                    : kind.Id == "silver" ? new Color(0.65f, 0.80f, 0.91f) : new Color(0.74f, 0.57f, 0.91f);
+                Box(oreRow, "Цвет материала", new Rect(0.029f, 0.36f, 0.022f, 0.28f), stone).GetComponent<Image>().raycastTarget = false;
+                Text(oreRow, new Rect(0.075f, 0.06f, 0.47f, 0.88f), kind.Name, 19, TextColor, bold: true);
+                Text(oreRow, new Rect(0.59f, 0.06f, 0.36f, 0.88f), $"{stack.Value} ед.    ·    {kind.Value} кр.",
+                    17, Secondary, TextAnchor.MiddleRight);
             }
             if (row == 0) Text(list, new Rect(0.045f, 0.5f, 0.91f, 0.12f), "Отсек пуст", 20, Secondary);
 
@@ -159,7 +172,9 @@ namespace Undergrid.Expedition
                 if (_tab == 0)
                     Action(details, new Rect(0.08f, 0.24f, 0.84f, 0.13f), $"Продать · {_quantity * selected.Value} кр.", () =>
                     {
-                        _message = $"Продано на {_cargo.Sell(place, selected, _quantity)} кр.";
+                        int paid = _cargo.Sell(place, selected, _quantity);
+                        if (paid > 0) _confirmed?.Invoke();
+                        _message = $"Продано на {paid} кр.";
                         Refresh();
                     }, true);
                 else
@@ -220,10 +235,12 @@ namespace Undergrid.Expedition
             Refresh();
         }
 
-        private void Action(RectTransform parent, Rect area, string label, UnityEngine.Events.UnityAction callback,
-            bool accent = false, int fontSize = 18)
+        private RectTransform Action(RectTransform parent, Rect area, string label, UnityEngine.Events.UnityAction callback,
+            bool accent = false, int fontSize = 18, bool labelVisible = true, bool tab = false)
         {
-            var obj = Box(parent, label, area, accent ? Primary : Border);
+            Color color = accent && !tab ? Primary : Border;
+            if (accent && tab) color = new Color(0.12f, 0.23f, 0.26f);
+            var obj = Box(parent, label, area, color);
             var button = obj.gameObject.AddComponent<Button>();
             button.targetGraphic = obj.GetComponent<Image>();
             var colors = button.colors;
@@ -233,8 +250,12 @@ namespace Undergrid.Expedition
             colors.selectedColor = colors.normalColor;
             button.colors = colors;
             button.onClick.AddListener(callback);
-            Text(obj, new Rect(0.025f, 0, 0.95f, 1), label, fontSize,
-                accent ? Ink : TextColor, TextAnchor.MiddleCenter, true);
+            if (labelVisible)
+                Text(obj, new Rect(0.025f, 0, 0.95f, 1), label, fontSize,
+                    accent ? tab ? Primary : Ink : TextColor, TextAnchor.MiddleCenter, true);
+            if (accent && tab)
+                Box(obj, "Акцент", new Rect(0, 0, 1, 0.045f), Primary).GetComponent<Image>().raycastTarget = false;
+            return obj;
         }
 
         private void Text(RectTransform parent, Rect area, string value, int size, Color tint,
