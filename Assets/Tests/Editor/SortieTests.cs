@@ -67,5 +67,24 @@ namespace Undergrid.Tests
             Assert.AreEqual(100, sortie.Charge);
             Assert.AreEqual(1, sortie.Sell(true));
         }
+
+        [Test]
+        public void LargeChunkReturnsTheAmountThatFitsAndLeavesTheRestForAnotherLoad()
+        {
+            var cargo = new Sortie(4, 12);
+            Assert.AreEqual(0, cargo.Collect(Copper, 9));
+            cargo.LeaveShip();
+            int remaining = 9 - cargo.Collect(Copper, 9);
+            Assert.AreEqual(4, cargo.PackCount);
+            Assert.AreEqual(5, remaining);
+            Assert.AreEqual(0, cargo.Collect(Copper, remaining));
+
+            cargo.Board();
+            cargo.LeaveShip();
+            remaining -= cargo.Collect(Copper, remaining);
+            Assert.AreEqual(4, cargo.HoldCount);
+            Assert.AreEqual(4, cargo.PackCount);
+            Assert.AreEqual(1, remaining);
+        }
     }
 }

@@ -649,7 +649,7 @@ namespace Undergrid.Expedition
             {
                 CargoKind kind = _field.CargoType(cell.Material);
                 shipment.TryGetValue(kind, out int count);
-                shipment[kind] = count + 1;
+                shipment[kind] = count + cell.Yield;
             }
             if (!Cargo.StoreRecovered(shipment))
             {
@@ -714,7 +714,7 @@ namespace Undergrid.Expedition
                 Color tint = _field.OreTint(material);
                 Physics2D.SyncTransforms();
                 Vector2 point = DropExit(center);
-                _effects.Drop(tint, scale, point, velocity, _miner.position, _field.CargoType(material));
+                _effects.Drop(tint, scale, point, velocity, _miner.position, _field.CargoType(material), cell.Yield);
                 bool split = _field.Bodies.Count > bodyCount;
                 _effects.RockBreak(center, _miner.position, tint, cell.Diameter, material.Value > 0, split);
                 if (split) Notify("Раскол! Вернитесь на борт и зацепите обломок клавишей T");

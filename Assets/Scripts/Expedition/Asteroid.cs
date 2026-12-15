@@ -9,11 +9,35 @@ namespace Undergrid.Expedition
     {
         private const float CellInertia = 0.1f;
         internal readonly Dictionary<(int q, int r), RockCell> Cells = new();
+        internal readonly Dictionary<(int q, int r), RockCell> Slots = new();
         internal readonly HashSet<(int q, int r)> Excavated = new();
         internal AsteroidSurvey Survey { get; set; }
         internal AsteroidGeometry Geometry { get; set; }
         internal HexLayout Layout { get; set; }
         internal float CellScale => Layout.Scale;
+        internal void Add(RockCell cell)
+        {
+            Cells.Add(cell.Key, cell);
+            Slots.Add(cell.Key, cell);
+            if (cell.ExtraSlots != null)
+                foreach (var key in cell.ExtraSlots) Slots.Add(key, cell);
+            cell.Owner = this;
+        }
+
+        internal void AssignSlot(RockCell cell, (int q, int r) key)
+        {
+            Slots.Add(key, cell);
+            (cell.ExtraSlots ??= new()).Add(key);
+        }
+
+        internal void Remove(RockCell cell)
+        {
+            Cells.Remove(cell.Key);
+            Slots.Remove(cell.Key);
+            if (cell.ExtraSlots != null)
+                foreach (var key in cell.ExtraSlots) Slots.Remove(key);
+        }
+
         internal Vector2 WorldCenter(RockCell cell) => transform.TransformPoint(cell.Center);
         internal Vector2 Horizon(Vector2 contact, Vector2 outward, float span)
         {
@@ -65,8 +89,8 @@ namespace Undergrid.Expedition
                 Area += cell.Area;
                 sum += weight * cell.Center;
                 int value = cell.Material.Value;
-                Value += value;
-                if (value > 0) OreCount++;
+                Value += value * cell.Yield;
+                if (value > 0) OreCount += cell.Yield;
             }
 
             Vector2 center = sum / mass;
@@ -79,7 +103,7 @@ namespace Undergrid.Expedition
                 Radius = Mathf.Max(Radius, offset.magnitude + cell.Radius);
             }
 
-            Geometry?.Rebuild(Cells, Excavated, Layout, field.BackingGap);
+            Geometry?.Rebuild(this, field.BackingGap);
             Body.mass = mass;
             Body.centerOfMass = center;
             Body.inertia = inertia;

@@ -63,12 +63,18 @@ namespace Undergrid.Expedition
         /// <summary>Отмечает выход через люк. Свободное место проверяется при подборе.</summary>
         public void LeaveShip() => OnBoard = false;
 
-        /// <summary>Подбирает свободный груз в ранец. Место в трюме и заряд проверяются отдельно.</summary>
-        public bool TryCollect(CargoKind kind)
+        /// <summary>Подбирает одну единицу свободного груза в ранец.</summary>
+        public bool TryCollect(CargoKind kind) => Collect(kind, 1) == 1;
+
+        /// <summary>Подбирает столько единиц из куска, сколько помещается в ранец.</summary>
+        /// <returns>Количество действительно подобранных единиц.</returns>
+        public int Collect(CargoKind kind, int available)
         {
-            if (OnBoard || kind.Value <= 0 || PackCount >= PackSize) return false;
-            Add(_pack, kind, 1);
-            return true;
+            if (OnBoard || kind.Value <= 0 || available <= 0) return 0;
+            int amount = Math.Min(available, PackSize - PackCount);
+            if (amount <= 0) return 0;
+            Add(_pack, kind, amount);
+            return amount;
         }
 
         /// <summary>Расходует заряд на тягу вне корабля.</summary>

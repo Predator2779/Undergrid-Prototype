@@ -5,7 +5,7 @@ using UnityEngine;
 namespace Undergrid.Expedition
 {
     /// <summary>Хранит породы сектора и разделяет движущиеся тела после добычи.</summary>
-    public sealed class OreField : MonoBehaviour
+    public sealed partial class OreField : MonoBehaviour
     {
         [SerializeField, Tooltip("Seed формы и расположения жил сектора")] private int _seed = 913;
         [SerializeField, Min(18), Tooltip("Радиус игрового сектора в метрах")] private float _sectorRadius = 640f;
@@ -131,10 +131,21 @@ namespace Undergrid.Expedition
             foreach (Asteroid rock in _bodies)
             {
                 var cells = new int[rock.Cells.Count * 4];
+                var diameters = new float[rock.Cells.Count];
+                var support = new List<int>();
                 var excavated = new int[rock.Excavated.Count * 2];
                 int index = 0;
                 foreach (RockCell cell in rock.Cells.Values)
                 {
+                    int cellIndex = index / 4;
+                    diameters[cellIndex] = cell.Diameter;
+                    if (cell.ExtraSlots != null)
+                        foreach (var key in cell.ExtraSlots)
+                        {
+                            support.Add(cellIndex);
+                            support.Add(key.q);
+                            support.Add(key.r);
+                        }
                     cells[index++] = cell.Key.q;
                     cells[index++] = cell.Key.r;
                     cells[index++] = cell.Material == _ore ? 1 : cell.Material == _silver ? 2 : cell.Material == _amethyst ? 3 : 0;
@@ -151,7 +162,8 @@ namespace Undergrid.Expedition
                     position = rock.Body.position, velocity = rock.Body.linearVelocity, rotation = rock.Body.rotation,
                     spin = rock.Body.angularVelocity, scale = rock.CellScale, profile = rock.Profile,
                     extent = rock.Layout.Extent, angle = rock.Layout.Angle, variation = rock.Layout.Variation, layoutSeed = rock.Layout.Seed,
-                    sample = rock.IsContractSample, fragment = rock.IsFragment, cells = cells, excavated = excavated
+                    sample = rock.IsContractSample, fragment = rock.IsFragment, cells = cells, excavated = excavated,
+                    diameters = diameters, support = support.Count > 0 ? support.ToArray() : null
                 });
             }
             return result;
@@ -195,14 +207,24 @@ namespace Undergrid.Expedition
                     {
                         1 => _ore, 2 => _silver, 3 => _amethyst, _ => _rock
                     };
-                    AddCell(rock, key.Item1, key.Item2, material, data.cells[i + 3] == 1);
+                    int cellIndex = i / stride;
+                    float diameter = data.diameters != null && cellIndex < data.diameters.Length ? data.diameters[cellIndex] : 0;
+                    AddCell(rock, key.Item1, key.Item2, material, data.cells[i + 3] == 1, diameter);
                 }
+                if (data.support != null)
+                    for (int i = 0; i + 2 < data.support.Length; i += 3)
+                    {
+                        int root = data.support[i] * stride;
+                        var cell = rock.Cells[(data.cells[root], data.cells[root + 1])];
+                        rock.AssignSlot(cell, (data.support[i + 1], data.support[i + 2]));
+                    }
                 for (int i = 0; i + 1 < data.excavated.Length; i += 2)
                 {
                     var key = (data.excavated[i], data.excavated[i + 1]);
                     rock.Excavated.Add(key);
-                    rock.Survey.RevealExcavation(rock.Layout.Center(key));
+                    rock.Survey.MarkExcavation(rock.Layout.Center(key));
                 }
+                rock.Survey.ApplyExcavation();
                 rock.Recalculate(this);
                 if (!rock.IsFragment && rock.Radius >= 15) rock.DisplayName = $"Планетоид · {rock.DisplayName}";
                 rock.Body.linearVelocity = data.velocity;
@@ -239,8 +261,12 @@ namespace Undergrid.Expedition
             float offset = (float)random.NextDouble() * 100f;
             bool dense = index != 0 && random.NextDouble() < _denseChance;
             int notchSide = random.Next(2);
-            var layout = new HexLayout(scale, random.Next(), dense ? 0 : _hexVariation);
+            bool packed = !dense && _hexVariation > 0;
+            const float smallPitch = 0.74f;
+            var layout = new HexLayout(packed ? scale * smallPitch : scale, random.Next(), packed ? _hexVariation : 0);
+            if (packed) radius = Mathf.RoundToInt(radius / smallPitch);
             Asteroid body = CreateBody(position, Quaternion.Euler(0, 0, index * 51), profile, layout);
+            var terrain = new Dictionary<(int q, int r), (ElementDefinition material, bool fracture)>();
             foreach (var coord in HexUtils.GenerateHexagon(radius + radius / 4))
             {
                 float x = (coord.q + coord.r * 0.5f) / radius;
@@ -253,22 +279,24 @@ namespace Undergrid.Expedition
                 if (x * x + y * y > edge * edge || notch < 0.24f) continue;
                 if (index == 0 && coord.r != 0 && coord.q < -radius + 2 && Mathf.Abs(coord.r) < 4) continue;
 
-                float vein = Mathf.PerlinNoise(coord.q * 0.081f + offset, coord.r * 0.095f + 8.2f);
-                ElementDefinition material = PickOre(vein, profile);
-                AddCell(body, coord.q, coord.r, material);
+                float frequency = packed ? smallPitch : 1f;
+                float vein = Mathf.PerlinNoise(coord.q * 0.081f * frequency + offset, coord.r * 0.095f * frequency + 8.2f);
+                terrain.Add((coord.q, coord.r), (PickOre(vein, profile), false));
             }
 
             // У части тел выступ держится на одной клетке в выемке.
             if (index == 0 || random.Next(3) == 0)
-                AddFracturedSpur(body, radius, index == 0);
+                AddFracturedSpur(terrain, radius, index == 0);
 
-            var groups = HexConnectivity.Partition(body.Cells.Keys);
+            var groups = HexConnectivity.Partition(terrain.Keys);
             for (int i = 1; i < groups.Count; i++)
             foreach (var key in groups[i])
-            {
-                if (body.Cells[key].Material.Value > 0) RemainingOre--;
-                body.Cells.Remove(key);
-            }
+                terrain.Remove(key);
+
+            if (packed) PackHexes(body, terrain, radius, random);
+            else
+                foreach (var tile in terrain)
+                    AddCell(body, tile.Key.q, tile.Key.r, tile.Value.material, tile.Value.fracture);
 
             body.Recalculate(this);
             if (body.Radius >= 15) body.DisplayName = $"Планетоид · {body.DisplayName}";
@@ -276,21 +304,22 @@ namespace Undergrid.Expedition
             body.Body.angularVelocity = _spin * (index % 2 == 0 ? 1 : -1);
         }
 
-        private void AddFracturedSpur(Asteroid body, int radius, bool guaranteed)
+        private void AddFracturedSpur(Dictionary<(int q, int r), (ElementDefinition material, bool fracture)> terrain,
+            int radius, bool guaranteed)
         {
             int edge = -radius * 2;
-            while (edge < 0 && !body.Cells.ContainsKey((edge, 0))) edge++;
+            while (edge < 0 && !terrain.ContainsKey((edge, 0))) edge++;
             if (guaranteed)
             {
                 foreach (var key in new[] { (edge, -1), (edge - 1, 1), (edge - 2, 1), (edge - 3, 1) })
-                    if (body.Cells.Remove(key, out RockCell cut) && cut.Material.Value > 0) RemainingOre--;
+                    terrain.Remove(key);
             }
-            if (body.Cells.ContainsKey((edge - 1, 0)) || body.Cells.ContainsKey((edge, -1)) ||
-                body.Cells.ContainsKey((edge - 1, 1))) return;
-            AddCell(body, edge - 1, 0, _rock, true);
-            AddCell(body, edge - 2, 0, _ore, guaranteed);
-            AddCell(body, edge - 3, 0, _silver, guaranteed);
-            AddCell(body, edge - 3, 1, _ore, guaranteed);
+            if (terrain.ContainsKey((edge - 1, 0)) || terrain.ContainsKey((edge, -1)) ||
+                terrain.ContainsKey((edge - 1, 1))) return;
+            terrain[(edge - 1, 0)] = (_rock, true);
+            terrain[(edge - 2, 0)] = (_ore, true);
+            terrain[(edge - 3, 0)] = (_silver, true);
+            terrain[(edge - 3, 1)] = (_ore, true);
         }
 
         private ElementDefinition PickOre(float richness, int profile)
@@ -320,14 +349,17 @@ namespace Undergrid.Expedition
             return piece;
         }
 
-        private void AddCell(Asteroid owner, int q, int r, ElementDefinition material, bool fracture = false)
+        private RockCell AddCell(Asteroid owner, int q, int r, ElementDefinition material, bool fracture = false,
+            float diameter = 0)
         {
             Vector2 point = owner.Layout.Center((q, r));
             float shade = 0.8f + 0.2f * Mathf.PerlinNoise(point.x * 2, point.y * 2);
             Color tint = (fracture && material.Value == 0 ? new Color(0.39f, 0.92f, 0.88f) : OreTint(material)) * shade;
             tint.a = 1;
-            owner.Cells.Add((q, r), new RockCell((q, r), material, tint, owner, fracture));
-            if (material.Value > 0) RemainingOre++;
+            var cell = new RockCell((q, r), material, tint, owner, fracture, diameter);
+            owner.Add(cell);
+            if (material.Value > 0) RemainingOre += cell.Yield;
+            return cell;
         }
 
         private void FixedUpdate()
@@ -451,11 +483,18 @@ namespace Undergrid.Expedition
             ElementDefinition material = cell.Material;
 
             Asteroid source = cell.Owner;
-            if (material.Value > 0) RemainingOre--;
+            if (material.Value > 0) RemainingOre -= cell.Yield;
             cell.Active = false;
-            source.Cells.Remove(cell.Key);
+            source.Remove(cell);
             source.Excavated.Add(cell.Key);
-            source.Survey.RevealExcavation(cell.Center);
+            source.Survey.MarkExcavation(cell.Center);
+            if (cell.ExtraSlots != null)
+                foreach (var key in cell.ExtraSlots)
+                {
+                    source.Excavated.Add(key);
+                    source.Survey.MarkExcavation(source.Layout.Center(key));
+                }
+            source.Survey.ApplyExcavation();
             Split(source);
             return true;
         }
@@ -466,7 +505,7 @@ namespace Undergrid.Expedition
             Vector2 velocity = parent.linearVelocity;
             Vector2 center = parent.worldCenterOfMass;
             float spin = parent.angularVelocity;
-            var groups = HexConnectivity.Partition(source.Cells.Keys);
+            var groups = HexConnectivity.Partition(source.Slots.Keys);
             if (groups.Count == 0)
             {
                 RemoveBody(source);
@@ -481,10 +520,9 @@ namespace Undergrid.Expedition
                 piece.Excavated.UnionWith(source.Excavated);
                 foreach (var key in groups[i])
                 {
-                    RockCell cell = source.Cells[key];
-                    source.Cells.Remove(key);
-                    piece.Cells.Add(key, cell);
-                    cell.Owner = piece;
+                    if (!source.Cells.TryGetValue(key, out RockCell cell)) continue;
+                    source.Remove(cell);
+                    piece.Add(cell);
                 }
                 fragments.Add(piece);
             }
@@ -512,7 +550,7 @@ namespace Undergrid.Expedition
             foreach (RockCell cell in piece.Cells.Values)
             {
                 cell.Active = false;
-                if (cell.Material.Value > 0) RemainingOre--;
+                if (cell.Material.Value > 0) RemainingOre -= cell.Yield;
             }
             piece.gameObject.SetActive(false);
             Destroy(piece.gameObject);

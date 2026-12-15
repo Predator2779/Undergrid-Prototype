@@ -194,9 +194,8 @@ namespace Undergrid.Expedition
         private void Die()
         {
             foreach (var stack in Cargo.SpillPack())
-            for (int i = 0; i < stack.Value; i++)
                 _effects.Drop(FlightEffects.CargoTint(stack.Key), Vector3.one * 0.32f, _miner.position,
-                    _miner.linearVelocity * 0.25f + UnityEngine.Random.insideUnitCircle * 0.9f, _miner.position, stack.Key);
+                    _miner.linearVelocity * 0.25f + UnityEngine.Random.insideUnitCircle * 0.9f, _miner.position, stack.Key, stack.Value);
             Board("Кислород исчерпан. Груз остался на месте гибели");
         }
     }

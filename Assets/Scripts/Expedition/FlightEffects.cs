@@ -35,6 +35,7 @@ namespace Undergrid.Expedition
             internal Rigidbody2D Body;
             internal float ReadyAt;
             internal CargoKind Kind;
+            internal int Count;
         }
 
         internal FlightEffects(Transform root, Rigidbody2D miner, Material material)
@@ -82,7 +83,7 @@ namespace Undergrid.Expedition
         }
 
         internal void Drop(Color color, Vector3 scale, Vector2 center, Vector2 drift,
-            Vector2 miner, CargoKind kind)
+            Vector2 miner, CargoKind kind, int count)
         {
             SpriteRenderer view = CreateSprite("Добытая руда");
             view.sprite = Nugget();
@@ -106,7 +107,7 @@ namespace Undergrid.Expedition
             collider.offset = bounds.center;
             collider.sharedMaterial = _bounce;
             Physics2D.IgnoreCollision(collider, _miner.GetComponent<Collider2D>());
-            _ore.Add(new LooseOre { View = view.transform, Body = body, Kind = kind, ReadyAt = Time.time + PickupDelay });
+            _ore.Add(new LooseOre { View = view.transform, Body = body, Kind = kind, Count = count, ReadyAt = Time.time + PickupDelay });
         }
 
         internal List<RunArchive.Drop> CaptureDrops()
@@ -115,7 +116,7 @@ namespace Undergrid.Expedition
             foreach (LooseOre ore in _ore)
                 result.Add(new RunArchive.Drop
                 {
-                    id = ore.Kind.Id, name = ore.Kind.Name, value = ore.Kind.Value,
+                    id = ore.Kind.Id, name = ore.Kind.Name, value = ore.Kind.Value, count = ore.Count,
                     position = ore.Body.position, velocity = ore.Body.linearVelocity
                 });
             return result;
@@ -124,7 +125,7 @@ namespace Undergrid.Expedition
         internal void RestoreDrop(RunArchive.Drop data)
         {
             var kind = new CargoKind(data.id, data.name, data.value);
-            Drop(CargoTint(kind), Vector3.one * 0.32f, data.position, data.velocity, data.position, kind);
+            Drop(CargoTint(kind), Vector3.one * 0.32f, data.position, data.velocity, data.position, kind, Mathf.Max(1, data.count));
             _ore[^1].Body.linearVelocity = data.velocity;
         }
 
@@ -190,7 +191,7 @@ namespace Undergrid.Expedition
                 float distance = (ore.Body.position - point).sqrMagnitude;
                 if (distance > nearest) continue;
                 nearest = distance;
-                name = ore.Kind.Name;
+                name = ore.Count > 1 ? $"{ore.Kind.Name} ×{ore.Count}" : ore.Kind.Name;
             }
             return name;
         }
@@ -201,18 +202,22 @@ namespace Undergrid.Expedition
             for (int i = _ore.Count - 1; i >= 0; i--)
             {
                 LooseOre drop = _ore[i];
-                if (cargo.OnBoard || Time.time < drop.ReadyAt ||
-                    (drop.Body.position - _miner.position).sqrMagnitude > radius * radius || !cargo.TryCollect(drop.Kind))
+                if (Time.time < drop.ReadyAt || (drop.Body.position - _miner.position).sqrMagnitude > radius * radius)
                     continue;
+                int amount = cargo.Collect(drop.Kind, drop.Count);
+                if (amount == 0) continue;
 
-                _ore.RemoveAt(i);
-                drop.Body.simulated = false;
+                drop.Count -= amount;
                 Vector2 catchPoint = drop.Body.position;
                 for (int particle = 0; particle < 4; particle++)
                     Emit(catchPoint, Random.insideUnitCircle * 1.25f, CargoTint(drop.Kind), 0.22f, 0.038f);
                 picked ??= new StringBuilder();
                 if (picked.Length > 0) picked.Append("   ");
-                picked.Append("+1 ").Append(drop.Kind.Name);
+                picked.Append('+').Append(amount).Append(' ').Append(drop.Kind.Name);
+                if (drop.Count > 0) continue;
+
+                _ore.RemoveAt(i);
+                drop.Body.simulated = false;
                 Transform view = drop.View;
                 Vector3 start = view.position;
                 view.DOKill();

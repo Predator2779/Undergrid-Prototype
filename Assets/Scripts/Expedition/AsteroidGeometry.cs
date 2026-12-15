@@ -60,7 +60,7 @@ namespace Undergrid.Expedition
             for (int y = r - 1; y <= r + 1; y++)
             for (int x = q - 1; x <= q + 1; x++)
             {
-                if (body.Cells.TryGetValue((x, y), out RockCell cell) && cell.Contains(local))
+                if (body.Slots.TryGetValue((x, y), out RockCell cell) && cell.Contains(local))
                     return cell;
             }
             return null;
@@ -83,7 +83,7 @@ namespace Undergrid.Expedition
             for (int r = bottom; r <= top; r++)
             for (int q = left; q <= right; q++)
             {
-                if (!body.Cells.TryGetValue((q, r), out RockCell cell) ||
+                if (!body.Slots.TryGetValue((q, r), out RockCell cell) ||
                     !cell.Intersect(start, segment, out float fraction) || fraction >= nearest) continue;
                 nearest = fraction;
                 result = cell;
@@ -93,9 +93,12 @@ namespace Undergrid.Expedition
             return result;
         }
 
-        internal void Rebuild(Dictionary<(int q, int r), RockCell> cells, HashSet<(int q, int r)> excavated,
-            HexLayout layout, int backingGap)
+        internal void Rebuild(Asteroid body, int backingGap)
         {
+            var cells = body.Cells;
+            var slots = body.Slots;
+            var excavated = body.Excavated;
+            HexLayout layout = body.Layout;
             var vertices = new List<Vector3>(cells.Count * 7);
             var triangles = new List<int>(cells.Count * 18);
             var colors = new List<Color32>(cells.Count * 7);
@@ -103,10 +106,11 @@ namespace Undergrid.Expedition
             var centers = new List<Vector2>(cells.Count * 7);
             var faces = new List<Vector2>(cells.Count * 7);
             var edges = new Dictionary<Vector2Int, Vector2Int>();
+            var exposed = new HashSet<RockCell>();
 
             void AddFace(Vector2Int key, Vector2 center, float diameter, Color32 tint, Vector4 data)
             {
-                bool aligned = data.z > 0.5f || !layout.Porous || (layout.Extent == 0 && diameter == layout.Scale);
+                bool aligned = data.z > 0.5f || (layout.Extent == 0 && diameter == layout.Scale);
                 int start = vertices.Count;
                 vertices.Add(center);
                 colors.Add(tint);
@@ -128,25 +132,31 @@ namespace Undergrid.Expedition
                 }
             }
 
-            foreach (RockCell cell in cells.Values)
+            foreach (var slot in slots)
             {
-                var key = cell.Key;
+                var key = slot.Key;
                 Vector2Int center = HexLayout.KeyCenter(key);
-                bool boundary = false;
                 for (int i = 0; i < Corners.Length; i++)
                 {
                     var neighbor = Neighbors[i];
-                    if (cells.ContainsKey((key.q + neighbor.q, key.r + neighbor.r))) continue;
+                    if (slots.ContainsKey((key.q + neighbor.q, key.r + neighbor.r))) continue;
                     edges.Add(center + Corners[i], center + Corners[(i + 1) % Corners.Length]);
-                    boundary = true;
+                    exposed.Add(slot.Value);
                 }
+            }
+
+            foreach (RockCell cell in cells.Values)
+            {
+                var key = cell.Key;
+                bool boundary = exposed.Contains(cell);
                 float clue = cell.Fracture ? 1f :
                     boundary && cell.Material.Value > 0 && (key.q - 3 * key.r) % 9 == 0 ? 0.38f : 0f;
                 float grain = Mathf.PerlinNoise(key.q * 0.72f + 50, key.r * 0.56f + 20);
-                AddFace(center, cell.Center, cell.Diameter, cell.Tint, new Vector4(clue, boundary ? 1 : 0, 0, grain));
+                AddFace(HexLayout.KeyCenter(key), cell.Center, cell.Diameter, cell.Tint,
+                    new Vector4(clue, boundary ? 1 : 0, 0, grain));
             }
 
-            System.Predicate<(int q, int r)> isSolid = cells.ContainsKey;
+            System.Predicate<(int q, int r)> isSolid = slots.ContainsKey;
             System.Predicate<(int q, int r)> wasExcavated = excavated.Contains;
             // Задняя стенка существует только там, где сохранились оба края этого фрагмента.
             foreach (var key in excavated)
@@ -235,6 +245,8 @@ namespace Undergrid.Expedition
         internal readonly float Diameter;
         internal readonly float Radius;
         internal readonly float MiningSeconds;
+        internal int Yield { get; }
+        internal List<(int q, int r)> ExtraSlots;
         internal Asteroid Owner;
         internal bool Active = true;
 
@@ -273,7 +285,7 @@ namespace Undergrid.Expedition
             return true;
         }
 
-        internal RockCell((int q, int r) key, ElementDefinition material, Color tint, Asteroid owner, bool fracture)
+        internal RockCell((int q, int r) key, ElementDefinition material, Color tint, Asteroid owner, bool fracture, float diameter = 0)
         {
             Key = key;
             Material = material;
@@ -281,10 +293,13 @@ namespace Undergrid.Expedition
             Owner = owner;
             Fracture = fracture;
             Center = owner.Layout.Center(key);
-            Diameter = owner.Layout.Diameter(key);
+            Diameter = diameter > 0 ? diameter : owner.Layout.Diameter(key);
             Radius = Diameter * 0.5f;
             Area = UnitHexArea * Diameter * Diameter;
-            MiningSeconds = material.DigTime * Mathf.Clamp(0.42f + Diameter / 0.23f, 0.65f, 3.8f);
+            // Расходуемые объёмы округляются до единиц груза и ограничены размерами прототипа.
+            const float yieldDiameter = 0.23f;
+            Yield = Mathf.Clamp(Mathf.CeilToInt(Area / (UnitHexArea * yieldDiameter * yieldDiameter) - 0.0001f), 1, 16);
+            MiningSeconds = material.DigTime * Mathf.Clamp(0.42f + Diameter / 0.23f, 0.65f, 6f);
         }
 
     }

@@ -10,7 +10,7 @@ namespace Undergrid.Expedition
     /// <summary>Хранит параметры генерации и один снимок текущего мира между сессиями.</summary>
     internal static class RunArchive
     {
-        private const int Version = 4;
+        private const int Version = 5;
         private static string PathName => Path.Combine(Application.persistentDataPath, "undergrid-run.gz");
         internal static WorldOptions Options { get; private set; }
         private static Snapshot _pending;
@@ -63,14 +63,15 @@ namespace Undergrid.Expedition
             public float rotation, spin, scale, extent, angle, variation;
             public int profile, layoutSeed;
             public bool sample, fragment;
-            public int[] cells, excavated;
+            public int[] cells, excavated, support;
+            public float[] diameters;
         }
 
         [Serializable]
         internal sealed class Drop
         {
             public string id, name;
-            public int value;
+            public int value, count;
             public Vector2 position, velocity;
         }
 

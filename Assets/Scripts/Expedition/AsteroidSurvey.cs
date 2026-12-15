@@ -45,7 +45,7 @@ namespace Undergrid.Expedition
             Material.SetTexture(Excavation, _mask);
         }
 
-        internal void RevealExcavation(Vector2 center)
+        internal void MarkExcavation(Vector2 center)
         {
             if (!_mask) AllocateMask();
             const float pixelsPerUnit = Resolution / Extent;
@@ -65,7 +65,11 @@ namespace Undergrid.Expedition
                     _mask.SetPixel(x, y, new Color(reveal, 0, 0));
             }
 
-            _mask.Apply(false);
+        }
+
+        internal void ApplyExcavation()
+        {
+            if (_mask) _mask.Apply(false);
         }
 
         internal void Pulse(Vector2 center, float radius, float duration)
