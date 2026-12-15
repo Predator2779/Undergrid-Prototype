@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Grid;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace Undergrid.Expedition
 {
@@ -15,6 +16,7 @@ namespace Undergrid.Expedition
         {
             (0, 1), (1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1)
         };
+        private const int BackingSpan = 4;
         private const float HalfWidth = 0.4330127f;
         private const float QuarterHeight = 0.25f;
         private readonly Mesh _mesh;
@@ -65,6 +67,7 @@ namespace Undergrid.Expedition
             var colors = new List<Color32>(cells.Count * 6);
             var shell = new List<Vector4>(cells.Count * 6);
             var centers = new List<Vector2>(cells.Count * 6);
+            var seams = new List<Vector2>(cells.Count * 6);
             var edges = new Dictionary<Vector2Int, Vector2Int>();
             foreach (var pair in cells)
             {
@@ -72,26 +75,31 @@ namespace Undergrid.Expedition
                 Vector2Int center = KeyCenter(key);
                 int start = vertices.Count;
                 bool boundary = false;
+                int openSeams = 0;
                 for (int i = 0; i < Corners.Length; i++)
                 {
                     Vector2Int from = center + Corners[i];
                     vertices.Add(ToLocal(from, scale));
                     colors.Add(pair.Value.Tint);
                     var neighbor = Neighbors[i];
-                    if (!cells.ContainsKey((key.q + neighbor.q, key.r + neighbor.r)))
+                    if (!cells.TryGetValue((key.q + neighbor.q, key.r + neighbor.r), out RockCell adjacent))
                     {
                         edges.Add(from, center + Corners[(i + 1) % Corners.Length]);
                         boundary = true;
                     }
+                    else if (pair.Value.Block != null && pair.Value.Block == adjacent.Block)
+                        openSeams |= 1 << i;
                 }
                 float clue = pair.Value.Fracture ? 1f :
                     boundary && pair.Value.Material.Value > 0 && (key.q - 3 * key.r) % 9 == 0 ? 0.38f : 0f;
-                float grain = Mathf.PerlinNoise(key.q * 0.72f + 50, key.r * 0.56f + 20);
+                var grainKey = pair.Value.Block == null ? key : pair.Value.Block[0].Key;
+                float grain = Mathf.PerlinNoise(grainKey.q * 0.72f + 50, grainKey.r * 0.56f + 20);
                 Vector2 localCenter = ToLocal(center, scale);
                 for (int i = 0; i < Corners.Length; i++)
                 {
                     shell.Add(new Vector4(clue, boundary ? 1 : 0, 0, grain));
                     centers.Add(localCenter);
+                    seams.Add(new Vector2(openSeams, 0));
                 }
                 for (int i = 1; i < 5; i++)
                 {
@@ -101,13 +109,12 @@ namespace Undergrid.Expedition
                 }
             }
 
-            // Задняя стенка существует только у ячейки, которую ещё обрамляет данный фрагмент.
+            System.Predicate<(int q, int r)> isSolid = cells.ContainsKey;
+            System.Predicate<(int q, int r)> wasExcavated = excavated.Contains;
+            // Задняя стенка существует только там, где сохранились оба края этого фрагмента.
             foreach (var key in excavated)
             {
-                int supports = 0;
-                foreach (var neighbor in Neighbors)
-                    if (cells.ContainsKey((key.q + neighbor.q, key.r + neighbor.r))) supports++;
-                if (supports < 3) continue;
+                if (!HexConnectivity.SupportsBacking(key, isSolid, wasExcavated, BackingSpan)) continue;
 
                 int start = vertices.Count;
                 Vector2Int center = KeyCenter(key);
@@ -117,6 +124,7 @@ namespace Undergrid.Expedition
                     colors.Add(new Color32(0, 0, 0, 255));
                     shell.Add(new Vector4(0, 0, 1, 0.5f));
                     centers.Add(ToLocal(center, scale));
+                    seams.Add(Vector2.zero);
                 }
                 for (int i = 1; i < 5; i++)
                 {
@@ -127,10 +135,12 @@ namespace Undergrid.Expedition
             }
 
             _mesh.Clear();
+            _mesh.indexFormat = vertices.Count > ushort.MaxValue ? IndexFormat.UInt32 : IndexFormat.UInt16;
             _mesh.SetVertices(vertices);
             _mesh.SetColors(colors);
             _mesh.SetUVs(0, shell);
             _mesh.SetUVs(1, centers);
+            _mesh.SetUVs(2, seams);
             _mesh.SetTriangles(triangles, 0, true);
             UpdateOutlines(edges, scale);
         }
@@ -174,6 +184,22 @@ namespace Undergrid.Expedition
         internal Asteroid Owner;
         internal bool Active = true;
         internal float MiningSeconds;
+        internal RockCell[] Block;
+
+        internal bool SameBlock(RockCell other) =>
+            this == other || Block != null && other != null && Owner == other.Owner && Block == other.Block;
+
+        internal void GetBlock(List<RockCell> target)
+        {
+            target.Clear();
+            if (Block == null)
+            {
+                if (Active) target.Add(this);
+                return;
+            }
+            foreach (RockCell part in Block)
+                if (part.Active && part.Owner == Owner) target.Add(part);
+        }
 
         internal RockCell((int q, int r) key, ElementDefinition material, Color tint, Asteroid owner, bool fracture)
         {

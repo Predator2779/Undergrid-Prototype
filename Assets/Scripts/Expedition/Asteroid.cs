@@ -66,7 +66,7 @@ namespace Undergrid.Expedition
             {
                 Vector2 offset = AsteroidGeometry.CellCenter(cell.Key, CellScale) - center;
                 inertia += field.MassOf(cell) * (offset.sqrMagnitude + CellInertia);
-                Radius = Mathf.Max(Radius, offset.magnitude + 0.5f * field.CellScale);
+                Radius = Mathf.Max(Radius, offset.magnitude + 0.5f * CellScale);
             }
 
             Geometry.Rebuild(Cells, Excavated, CellScale);

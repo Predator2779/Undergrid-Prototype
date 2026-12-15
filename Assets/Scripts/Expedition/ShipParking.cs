@@ -1,82 +1,151 @@
+using DG.Tweening;
 using UnityEngine;
 
 namespace Undergrid.Expedition
 {
-    /// <summary>Привязывает корабль к выбранной поверхности до команды взлёта.</summary>
+    /// <summary>Плавно сближает корабль с опорой и удерживает его в её локальных координатах.</summary>
     internal sealed class ShipParking
     {
+        private const float Clearance = 0.09f;
+        private const float LandingSeconds = 0.45f;
+        private const float MaxTouchImpulse = 0.2f;
         private readonly Rigidbody2D _ship;
         private readonly Rigidbody2D _station;
+        private readonly CircleCollider2D _hull;
         private readonly int _surfaceMask;
         private readonly float _hullRadius;
+        private readonly float _extraReach;
         private Rigidbody2D _support;
+        private Collider2D _ignoredSurface;
         private Vector2 _localCenter;
+        private Vector2 _startLocal;
         private float _localAngle;
+        private float _startAngle;
+        private float _elapsed;
+        private float _touchImpulse;
         private Vector2 _velocity;
 
         internal bool IsParked { get; private set; }
+        internal bool IsLanding { get; private set; }
+        internal bool HoldsShip => IsParked || IsLanding;
         internal bool AtStation => IsParked && _support == _station;
-        internal Vector2 Up => Quaternion.Euler(0, 0, _ship.rotation) * Vector2.up;
+        internal Vector2 Up => Rotate(Vector2.up, _ship.rotation);
 
-        internal ShipParking(Rigidbody2D ship, Rigidbody2D station, int surfaceMask)
+        internal ShipParking(Rigidbody2D ship, Rigidbody2D station, int surfaceMask, float extraReach)
         {
             _ship = ship;
             _station = station;
             _surfaceMask = surfaceMask;
-            _hullRadius = ship.GetComponent<CircleCollider2D>().radius * Mathf.Abs(ship.transform.lossyScale.x);
+            _hull = ship.GetComponent<CircleCollider2D>();
+            _hullRadius = _hull.radius * Mathf.Abs(ship.transform.lossyScale.x);
+            _extraReach = extraReach;
         }
 
         internal bool TryFindSurface(out RaycastHit2D hit)
         {
             Vector2 down = -Up;
-            hit = Physics2D.Raycast(_ship.position, down, _hullRadius + 1.15f, _surfaceMask);
-            if (!hit.rigidbody || hit.distance < _hullRadius * 0.6f || Vector2.Dot(hit.normal, -down) < 0.6f)
+            hit = Physics2D.Raycast(_ship.position, down, _hullRadius + _extraReach, _surfaceMask);
+            if (!hit.rigidbody || hit.distance < _hullRadius * 0.65f || Vector2.Dot(hit.normal, -down) < 0.6f)
                 return false;
 
-            Vector2 relativeSpeed = _ship.linearVelocity - hit.rigidbody.GetPointVelocity(hit.point);
-            return relativeSpeed.sqrMagnitude < 3.25f;
+            Vector2 relative = _ship.linearVelocity - hit.rigidbody.GetPointVelocity(hit.point);
+            if (relative.sqrMagnitude > 6.25f) return false;
+
+            Vector2 center = LandingCenter(hit);
+            if (Physics2D.OverlapCircle(center, _hullRadius, _surfaceMask)) return false;
+            Vector2 travel = center - _ship.position;
+            if (travel.sqrMagnitude < 0.0025f) return true;
+            return !Physics2D.CircleCast(_ship.position, _hullRadius * 0.86f,
+                travel.normalized, travel.magnitude, _surfaceMask);
         }
 
-        internal void Park(RaycastHit2D surface) =>
-            Attach(surface.rigidbody, surface.point + surface.normal * (_hullRadius + 0.05f),
-                Vector2.SignedAngle(Vector2.up, surface.normal));
-
-        internal void ParkAtStation(Vector2 center) => Attach(_station, center, 0);
-
-        private void Attach(Rigidbody2D support, Vector2 center, float rotation)
+        internal void Park(RaycastHit2D surface)
         {
+            var support = surface.rigidbody;
+            Vector2 center = LandingCenter(surface);
+            Vector2 relative = _ship.linearVelocity - support.GetPointVelocity(surface.point);
+            float closing = Mathf.Max(0, -Vector2.Dot(relative, surface.normal));
+            _touchImpulse = Mathf.Min(MaxTouchImpulse, closing * _ship.mass * 0.05f);
+            Attach(support, center, Vector2.SignedAngle(Vector2.up, surface.normal), surface.collider);
+            _elapsed = 0;
+            IsLanding = true;
+        }
+
+        internal void ParkAtStation(Vector2 center)
+        {
+            Attach(_station, center, 0, _station.GetComponent<Collider2D>());
+            IsParked = true;
+            _ship.position = center;
+            _ship.rotation = 0;
+            _ship.transform.SetPositionAndRotation(center, Quaternion.identity);
+        }
+
+        private Vector2 LandingCenter(RaycastHit2D surface) =>
+            surface.point + surface.normal * (_hullRadius + Clearance);
+
+        private void Attach(Rigidbody2D support, Vector2 center, float rotation, Collider2D surface)
+        {
+            RestoreContact();
             _support = support;
-            _localCenter = Quaternion.Euler(0, 0, -support.rotation) * (center - support.position);
+            _localCenter = Rotate(center - support.position, -support.rotation);
+            _startLocal = Rotate(_ship.position - support.position, -support.rotation);
             _localAngle = Mathf.DeltaAngle(support.rotation, rotation);
+            _startAngle = Mathf.DeltaAngle(support.rotation, _ship.rotation);
             _velocity = support.GetPointVelocity(center);
             _ship.linearVelocity = Vector2.zero;
             _ship.angularVelocity = 0;
             _ship.bodyType = RigidbodyType2D.Kinematic;
-            _ship.position = center;
-            _ship.rotation = rotation;
-            _ship.transform.SetPositionAndRotation(center, Quaternion.Euler(0, 0, rotation));
-            IsParked = true;
+            IsParked = IsLanding = false;
+
+            // Управляемый контакт не даёт решателю физики вытолкнуть корабль с опоры в момент фиксации.
+            _ignoredSurface = surface;
+            if (_ignoredSurface) Physics2D.IgnoreCollision(_hull, _ignoredSurface);
         }
 
         internal void Follow()
         {
-            if (!IsParked) return;
+            if (!HoldsShip) return;
             if (!_support || !_support.gameObject.activeInHierarchy)
             {
                 Lift(false);
                 return;
             }
-            Vector2 next = _support.position + (Vector2)(Quaternion.Euler(0, 0, _support.rotation) * _localCenter);
+
+            float phase = 1;
+            if (IsLanding)
+            {
+                _elapsed += Time.fixedDeltaTime;
+                phase = DOVirtual.EasedValue(0f, 1f, Mathf.Clamp01(_elapsed / LandingSeconds), Ease.InOutSine);
+            }
+            Vector2 offset = Vector2.Lerp(_startLocal, _localCenter, phase);
+            float angle = _support.rotation + Mathf.LerpAngle(_startAngle, _localAngle, phase);
+            Vector2 next = _support.position + Rotate(offset, _support.rotation);
             _velocity = _support.GetPointVelocity(next);
-            _ship.MovePositionAndRotation(next, _support.rotation + _localAngle);
+            _ship.MovePositionAndRotation(next, angle);
+
+            if (!IsLanding || _elapsed < LandingSeconds) return;
+            IsLanding = false;
+            IsParked = true;
+            if (_support.bodyType == RigidbodyType2D.Dynamic)
+                _support.AddForce(-Rotate(Vector2.up, angle) * _touchImpulse, ForceMode2D.Impulse);
         }
 
         internal void Lift(bool launch = true)
         {
+            RestoreContact();
             _ship.bodyType = RigidbodyType2D.Dynamic;
             _ship.linearVelocity = _velocity + (launch ? Up * 1.6f : Vector2.zero);
-            IsParked = false;
+            IsParked = IsLanding = false;
             _support = null;
         }
+
+        internal void RestoreContact()
+        {
+            if (_hull && _ignoredSurface) Physics2D.IgnoreCollision(_hull, _ignoredSurface, false);
+            _ignoredSurface = null;
+        }
+
+        private static Vector2 Rotate(Vector2 direction, float degrees) =>
+            Quaternion.Euler(0, 0, degrees) * direction;
     }
 }

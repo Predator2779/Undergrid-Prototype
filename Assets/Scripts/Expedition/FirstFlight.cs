@@ -75,7 +75,10 @@ namespace Undergrid.Expedition
         [SerializeField, Min(0.03f), Tooltip("Время сглаживания камеры, с")]
         private float _cameraDamping = 0.22f;
         [SerializeField, Min(0.2f), Tooltip("Дальность подбора руды, м")]
-        private float _pickupRadius = 1.25f;
+        private float _pickupRadius = 0.43f;
+        [SerializeField, Min(0.1f), Tooltip("Дальность захвата опоры от края корпуса, м")]
+        private float _parkingReach = 2.8f;
+        private readonly List<RockCell> _mined = new(4);
         private RockCell _target;
         private RockCell _aimCell;
         private StationPort _port;
@@ -146,7 +149,7 @@ namespace Undergrid.Expedition
             _cable = new TowCable(_ship, _field, _towRange, _towCapacity,
                 _reinforcedTowCapacity, Contract, _cableMaterial);
             _miner.gameObject.SetActive(false);
-            _parking = new ShipParking(_ship, _port.Support, _field.RockMask);
+            _parking = new ShipParking(_ship, _port.Support, _field.RockMask, _parkingReach);
             _shipSprite = _ship.GetComponent<SpriteRenderer>();
             _pose = new ProspectorPose(_miner.GetComponent<SpriteRenderer>());
             _shipZoom = Mathf.Clamp(_shipDefaultZoom, _nearZoom, Mathf.Max(_nearZoom, _farZoom));
@@ -180,17 +183,16 @@ namespace Undergrid.Expedition
             bool landDown = Input.GetKeyDown(KeyCode.LeftControl) || Input.GetKeyDown(KeyCode.RightControl);
             _land = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
             _boost = Input.GetKey(KeyCode.Space);
-            _canDock = Cargo.OnBoard && !_parking.IsParked && _parking.TryFindSurface(out _landingSurface);
+            _canDock = Cargo.OnBoard && !_parking.HoldsShip && _parking.TryFindSurface(out _landingSurface) &&
+                (!Tow || _landingSurface.rigidbody != Tow.Body);
             _canLandMiner = !Cargo.OnBoard && !Walking &&
                 Physics2D.OverlapCircle(_miner.position, 0.36f, _field.RockMask);
-            if (Cargo.OnBoard && _parking.IsParked && Input.GetKeyDown(KeyCode.Space)) _parking.Lift();
+            if (Cargo.OnBoard && _parking.HoldsShip && Input.GetKeyDown(KeyCode.Space)) _parking.Lift();
             else if (_canDock && landDown)
             {
                 _parking.Park(_landingSurface);
-                _effects.Pulse(_ship.position, FlightEffects.ScanColor, 1.5f);
-                _effects.Play(FlightSounds.Cue.Lock);
             }
-            _port.UpdateLight(_canDock && _landingSurface.rigidbody == _port.Support, _parking.AtStation);
+            _port.UpdateLight((_canDock || _parking.IsLanding) && _landingSurface.rigidbody == _port.Support, _parking.AtStation);
             UpdateZoom(Input.mouseScrollDelta.y);
             _pose.Flip = _miner.transform.InverseTransformPoint(aim).x < 0;
             if (Cargo.OnBoard && direction.x != 0) _shipSprite.flipX = direction.x < 0;
@@ -299,7 +301,7 @@ namespace Undergrid.Expedition
                 return;
             }
 
-            if (_parking.IsParked) return;
+            if (_parking.HoldsShip) return;
             float cost = FuelPerSecond * (1 + _cable.LoadRatio);
             Fuel = Mathf.Max(0, Fuel - (_boost ? 1.8f : _direction.magnitude) * seconds * cost);
             if (Fuel > 0) return;
@@ -312,14 +314,20 @@ namespace Undergrid.Expedition
         private void FixedUpdate()
         {
             _cable.Winch();
+            bool landing = _parking.IsLanding;
             _parking.Follow();
+            if (landing && _parking.IsParked)
+            {
+                _effects.Pulse(_ship.position, FlightEffects.ScanColor, 1.5f);
+                _effects.Play(FlightSounds.Cue.Lock);
+            }
             float turn = _turnInput * _turnSpeed * Time.fixedDeltaTime;
             float speed = _shipSpeed / (1 + 0.6f * _cable.LoadRatio);
             Vector2 flightInput = Cargo.OnBoard ? _ship.transform.TransformDirection(_direction) : _direction;
-            if (!_parking.IsParked)
+            if (!_parking.HoldsShip)
             {
                 bool boost = Cargo.OnBoard && _boost;
-                if (Cargo.OnBoard) _ship.rotation += turn;
+                if (Cargo.OnBoard && turn != 0) _ship.MoveRotation(_ship.rotation + turn);
                 Vector2 desired = Cargo.OnBoard ? flightInput : Vector2.zero;
                 if (boost && desired.sqrMagnitude < 0.01f)
                     desired = _ship.linearVelocity.sqrMagnitude > 0.12f
@@ -327,6 +335,7 @@ namespace Undergrid.Expedition
                 Vector2 drive = ProspectorMotor.Steer(_ship, desired * speed * (boost ? 1.8f : 1f),
                     _field.GravityAt(_ship.position, 0.5f),
                     _shipAcceleration * (boost ? 1.9f : 1f) / (1 + _cable.LoadRatio), _field.SectorRadius);
+                if (Cargo.OnBoard) _cable.AssistPull(drive);
                 _effects.Exhaust(_ship, drive, Cargo.OnBoard ? turn : 0, true, boost);
             }
             if (Cargo.OnBoard) return;
@@ -342,7 +351,7 @@ namespace Undergrid.Expedition
         private void LateUpdate()
         {
             _cable.Draw();
-            _cameraAngle = Mathf.SmoothDampAngle(_cameraAngle, Cargo.OnBoard || Walking ? Pilot.rotation : 0f,
+            _cameraAngle = Mathf.SmoothDampAngle(_cameraAngle, Pilot.transform.eulerAngles.z,
                 ref _cameraAngleVelocity, _cameraDamping * 1.5f);
             _camera.transform.rotation = Quaternion.Euler(0, 0, _cameraAngle);
             _camera.orthographicSize = Mathf.SmoothDamp(_camera.orthographicSize, _zoom,
@@ -363,6 +372,7 @@ namespace Undergrid.Expedition
             {
                 if (Cargo.OnBoard)
                 {
+                    if (_parking.IsLanding) return "Посадка · Пробел для отмены";
                     if (_parking.IsParked)
                         return _parking.AtStation && Tow ? "F · Разгрузить трос" : "F · Выйти     Пробел · Взлететь";
                     return _canDock ? "Ctrl · Посадить корабль" : null;
@@ -378,6 +388,7 @@ namespace Undergrid.Expedition
 
         private void Interact()
         {
+            if (_parking.IsLanding) return;
             if (!Cargo.OnBoard)
             {
                 if (_parking.AtStation && _port.NearTerminal(_miner.position))
@@ -517,7 +528,7 @@ namespace Undergrid.Expedition
 
         private void Mine(RockCell cell, float seconds)
         {
-            if (cell != _target) CancelDig();
+            if (cell == null || !cell.SameBlock(_target)) CancelDig();
             if (cell == null || !cell.Active) return;
             if (cell.Owner.IsContractSample)
             {
@@ -549,11 +560,15 @@ namespace Undergrid.Expedition
             Vector2 drift = body.GetPointVelocity(center);
             var sprite = cell.Material.Sprite;
             Vector3 scale = Vector3.one * cell.Owner.CellScale;
+            cell.GetBlock(_mined);
             if (_field.TryExtract(cell, Cargo))
             {
                 Color tint = _field.OreTint(material);
                 if (material.Value > 0)
-                    _effects.Drop(sprite, tint, scale, center, drift, _miner.position, CargoType(material));
+                {
+                    foreach (RockCell part in _mined)
+                        _effects.Drop(sprite, tint, scale, part.Owner.WorldCenter(part), drift, _miner.position, CargoType(material));
+                }
                 bool split = _field.Bodies.Count > bodyCount;
                 float size = split ? 0.95f : 0.36f;
                 _effects.Burst(center, tint, size);
@@ -573,6 +588,7 @@ namespace Undergrid.Expedition
         {
             Cursor.visible = true;
             _cable?.Release();
+            _parking?.RestoreContact();
             CancelDig();
             _direction = Vector2.zero;
             if (Cargo != null && Pilot) Pilot.linearVelocity = Vector2.zero;

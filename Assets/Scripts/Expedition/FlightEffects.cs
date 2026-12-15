@@ -13,14 +13,14 @@ namespace Undergrid.Expedition
         internal static readonly Color SaleColor = new(1f, 0.76f, 0.35f);
         private const float DashLength = 0.105f;
         private const float DashPeriod = 0.18f;
-        private const float PickupDelay = 0.21f;
+        private const float PickupDelay = 0.65f;
         private const int RingSegments = 24;
         private readonly Transform _root;
         private readonly Rigidbody2D _miner;
         private readonly Material _material;
         private readonly LineRenderer[] _dashes = new LineRenderer[24];
-        private readonly LineRenderer[] _cracks = new LineRenderer[3];
-        private readonly SpriteRenderer _indicator;
+        private readonly SpriteRenderer[] _indicators = new SpriteRenderer[4];
+        private readonly List<RockCell> _indicatorCells = new(4);
         private readonly ParticleSystem _vapor;
         private readonly FlightSounds _audio;
         private readonly PhysicsMaterial2D _bounce;
@@ -49,18 +49,12 @@ namespace Undergrid.Expedition
                 _dashes[i].enabled = false;
             }
 
-            _indicator = CreateSprite("Прогресс на гексе");
-            _indicator.enabled = false;
-            _indicator.sortingOrder = 150;
-            for (int i = 0; i < _cracks.Length; i++)
+            for (int i = 0; i < _indicators.Length; i++)
             {
-                var crack = CreateLine("Трещина породы", 3);
-                crack.sortingOrder = 151;
-                crack.widthMultiplier = 0.015f;
-                crack.startColor = SaleColor;
-                crack.endColor = new Color(1f, 0.61f, 0.36f, 0.48f);
-                crack.enabled = false;
-                _cracks[i] = crack;
+                var cell = CreateSprite("Прогресс на гексе");
+                cell.enabled = false;
+                cell.sortingOrder = 150;
+                _indicators[i] = cell;
             }
             _vapor = CreateVapor();
         }
@@ -87,38 +81,27 @@ namespace Undergrid.Expedition
                 dash.SetPosition(1, origin + Mathf.Min(start + DashLength, distance) * direction);
             }
 
-            _indicator.enabled = visible && target != null && target.Active && progress > 0;
-            DrawCracks(_indicator.enabled ? target : null, progress);
-            if (!_indicator.enabled) return;
-            _indicator.sprite = target.Material.Sprite;
-            _indicator.color = new Color(1f, 0.83f, 0.46f, 0.45f);
-            // Вписываем прямоугольник спрайта в гекс даже при полном заполнении.
-            Bounds bounds = _indicator.sprite.bounds;
+            _indicatorCells.Clear();
+            if (visible && target != null && target.Active && progress > 0) target.GetBlock(_indicatorCells);
+            for (int i = 0; i < _indicators.Length; i++)
+            {
+                SpriteRenderer indicator = _indicators[i];
+                indicator.enabled = i < _indicatorCells.Count;
+                if (indicator.enabled) DrawFill(indicator, _indicatorCells[i], progress);
+            }
+        }
+
+        private static void DrawFill(SpriteRenderer indicator, RockCell target, float progress)
+        {
+            indicator.sprite = target.Material.Sprite;
+            indicator.color = new Color(1f, 0.83f, 0.46f, 0.7f);
+            Bounds bounds = indicator.sprite.bounds;
             float fit = 0.62f / Mathf.Max(0.01f, Mathf.Max(bounds.size.x, bounds.size.y));
             float scale = target.Owner.CellScale * Mathf.Clamp01(progress) * fit;
             Quaternion rotation = target.Owner.transform.rotation;
-            _indicator.transform.SetPositionAndRotation(
+            indicator.transform.SetPositionAndRotation(
                 (Vector3)target.Owner.WorldCenter(target) - rotation * (bounds.center * scale), rotation);
-            _indicator.transform.localScale = Vector3.one * scale;
-        }
-
-        private void DrawCracks(RockCell target, float progress)
-        {
-            for (int i = 0; i < _cracks.Length; i++)
-            {
-                LineRenderer crack = _cracks[i];
-                float reach = Mathf.Clamp01((progress - 0.08f * i) / 0.83f);
-                crack.enabled = target != null && reach > 0;
-                if (!crack.enabled) continue;
-
-                Vector2 center = target.Owner.WorldCenter(target);
-                float angle = target.Owner.transform.eulerAngles.z + 24 + i * 120;
-                Vector2 outward = Quaternion.Euler(0, 0, angle) * Vector2.right;
-                float length = target.Owner.CellScale * 0.38f * reach;
-                crack.SetPosition(0, center);
-                crack.SetPosition(1, center + outward * (length * 0.52f) + Vector2.Perpendicular(outward) * (length * 0.13f));
-                crack.SetPosition(2, center + outward * length);
-            }
+            indicator.transform.localScale = Vector3.one * scale;
         }
 
         internal void Drop(Sprite sprite, Color color, Vector3 scale, Vector2 center, Vector2 drift,
@@ -126,7 +109,7 @@ namespace Undergrid.Expedition
         {
             SpriteRenderer view = CreateSprite("Добытая руда");
             view.sprite = sprite;
-            view.color = color;
+            view.color = Color.Lerp(color, new Color(1f, 0.95f, 0.81f), 0.32f);
             view.transform.position = center;
             Bounds bounds = sprite.bounds;
             float size = scale.x / (3f * Mathf.Max(0.01f, Mathf.Max(bounds.size.x, bounds.size.y)));
@@ -143,6 +126,7 @@ namespace Undergrid.Expedition
             collider.radius = Mathf.Max(bounds.size.x, bounds.size.y) * 0.43f;
             collider.offset = bounds.center;
             collider.sharedMaterial = _bounce;
+            Physics2D.IgnoreCollision(collider, _miner.GetComponent<Collider2D>());
             _ore.Add(new LooseOre { View = view.transform, Body = body, Kind = kind, ReadyAt = Time.time + PickupDelay });
         }
 

@@ -79,6 +79,19 @@ namespace Undergrid.Expedition
             _joint.distance = Mathf.MoveTowards(_joint.distance, WorkingLength, Time.fixedDeltaTime * 1.4f);
         }
 
+        internal void AssistPull(Vector2 acceleration)
+        {
+            if (!Load || _ship.bodyType != RigidbodyType2D.Dynamic) return;
+            Vector2 anchor = Load.transform.TransformPoint(_joint.connectedAnchor);
+            Vector2 away = _ship.position - anchor;
+            if (away.sqrMagnitude < Mathf.Pow(_joint.distance - 0.25f, 2)) return;
+
+            // Тяга вдоль натянутого троса учитывает инерцию груза. На провисе корабль тянет только себя.
+            Vector2 direction = away.normalized;
+            float pull = Mathf.Max(0, Vector2.Dot(acceleration, direction));
+            _ship.AddForce(direction * (pull * Load.Body.mass * 0.82f));
+        }
+
         internal void Draw()
         {
             if (!Load) return;

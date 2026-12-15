@@ -65,14 +65,12 @@ namespace Undergrid.Expedition
 
                 _groundAngle = _ground.rotation;
                 _lastGround = _ground;
-                Vector2 target = _ground.bodyType == RigidbodyType2D.Static ? _normal :
-                    Vector2.Lerp(_normal, (_body.position - _ground.worldCenterOfMass).normalized, 0.78f).normalized;
-                _surfaceUp = Vector2.Lerp(_surfaceUp, target, 1 - Mathf.Exp(-NormalDamping * Time.fixedDeltaTime)).normalized;
+                Vector2 target = SampleSurfaceNormal();
+                float change = Vector2.Angle(_surfaceUp, target);
+                float damping = change > surfaceTolerance ? NormalDamping : NormalDamping * 0.55f;
+                _surfaceUp = Vector2.Lerp(_surfaceUp, target, 1 - Mathf.Exp(-damping * Time.fixedDeltaTime)).normalized;
                 float angle = Vector2.SignedAngle(Vector2.up, _surfaceUp);
-                float error = Mathf.DeltaAngle(_body.rotation, angle);
-                if (Mathf.Abs(error) > surfaceTolerance)
-                    _body.rotation += Mathf.Sign(error) * Mathf.Min(AlignmentSpeed * Time.fixedDeltaTime,
-                        Mathf.Abs(error) - surfaceTolerance);
+                _body.MoveRotation(Mathf.MoveTowardsAngle(_body.rotation, angle, AlignmentSpeed * Time.fixedDeltaTime));
                 Vector2 tangent = -Vector2.Perpendicular(_normal);
                 float correction = Mathf.Clamp((BootClearance - _gap) * 22f, -1.5f, 1f);
                 _body.linearVelocity = _ground.GetPointVelocity(_body.position) +
@@ -81,13 +79,30 @@ namespace Undergrid.Expedition
                 return;
             }
 
-            _body.rotation += turn;
+            if (turn != 0) _body.MoveRotation(_body.rotation + turn);
             Vector2 desired = input;
             if (boost && desired.sqrMagnitude < 0.01f)
                 desired = _body.linearVelocity.sqrMagnitude > 0.09f
                     ? _body.linearVelocity.normalized : (Vector2)_body.transform.up;
             Thrust = Steer(_body, desired * speed * (boost ? 1.65f : 1f),
                 _field.GravityAt(_body.position), boost ? 18f : 8f, _field.SectorRadius);
+        }
+
+        private Vector2 SampleSurfaceNormal()
+        {
+            if (_ground.bodyType == RigidbodyType2D.Static) return _normal;
+
+            Vector2 tangent = -Vector2.Perpendicular(_normal);
+            Vector2 raised = _body.position + _normal * 0.22f;
+            RaycastHit2D left = Physics2D.Raycast(raised - tangent * 0.42f, -_normal, 1f, _field.RockMask);
+            RaycastHit2D right = Physics2D.Raycast(raised + tangent * 0.42f, -_normal, 1f, _field.RockMask);
+            if (left.rigidbody == _ground && right.rigidbody == _ground)
+            {
+                Vector2 across = right.point - left.point;
+                Vector2 average = Vector2.Perpendicular(across).normalized;
+                if (Vector2.Dot(average, _normal) > 0.3f) return average;
+            }
+            return Vector2.Lerp(_surfaceUp, _normal, 0.35f).normalized;
         }
 
         private void FindSupport()
