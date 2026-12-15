@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using Grid;
 using UnityEngine;
 
 namespace Undergrid.Expedition
@@ -93,6 +92,7 @@ namespace Undergrid.Expedition
         private float _parkingReach = 2.8f;
         private RockCell _target;
         private RockCell _aimCell;
+        private Vector2 _toolContact;
         private StationPort _port;
         private bool _canDock;
         private bool _canLandMiner;
@@ -337,7 +337,7 @@ namespace Undergrid.Expedition
                 Die();
                 return;
             }
-            _aimCell = _field.Locate(_miner.position, aim, _reach);
+            _aimCell = _field.Locate(_miner.position, aim, _reach, out _toolContact);
             Mine(dig ? _aimCell : null, seconds);
 
         }
@@ -453,7 +453,7 @@ namespace Undergrid.Expedition
                 _pose.Draw(InsideCarrier || Walking || _climbing ? Vector2.zero : _miner.transform.InverseTransformDirection(_motor.Thrust));
             Vector2 aim = _camera.ScreenToWorldPoint(Input.mousePosition);
             UpdateHover(aim);
-            _effects.Aim(!Cargo.OnBoard && !InsideStation && !_climbing && !_port.IsOpen, _miner.transform.position, aim, _reach, _field.RockMask, _target, Progress);
+            _effects.Aim(!Cargo.OnBoard && !InsideStation && !_climbing && !_port.IsOpen, _miner.transform.position, _toolContact, _target, Progress);
         }
 
         internal string NearbyAction
@@ -700,7 +700,7 @@ namespace Undergrid.Expedition
                 if (_digTime >= _nextToolHit)
                 {
                     _nextToolHit = _digTime + 0.21f;
-                    _effects.ToolHit(FindToolContact(cell), _miner.position, _field.OreTint(material), material.Value > 0);
+                    _effects.ToolHit(_aimCell == cell ? _toolContact : cell.Owner.WorldCenter(cell), _miner.position, _field.OreTint(material), material.Value > 0);
                 }
                 return;
             }
@@ -720,14 +720,6 @@ namespace Undergrid.Expedition
                 if (split) Notify("Раскол! Вернитесь на борт и зацепите обломок клавишей T");
             }
             CancelDig();
-        }
-
-        private Vector2 FindToolContact(RockCell cell)
-        {
-            Vector2 center = cell.Owner.WorldCenter(cell);
-            Vector2 toward = center - _miner.position;
-            var hit = Physics2D.Raycast(_miner.position, toward, toward.magnitude, _field.RockMask);
-            return hit.rigidbody == cell.Owner.Body ? hit.point : center;
         }
 
         private Vector2 DropExit(Vector2 cellCenter)

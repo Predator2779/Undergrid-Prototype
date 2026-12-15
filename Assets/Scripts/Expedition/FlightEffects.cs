@@ -1,7 +1,6 @@
 using System.Text;
 using System.Collections.Generic;
 using DG.Tweening;
-using Grid;
 using UnityEngine;
 
 namespace Undergrid.Expedition
@@ -56,15 +55,11 @@ namespace Undergrid.Expedition
             _vapor = CreateVapor();
         }
 
-        internal void Aim(bool visible, Vector2 origin, Vector2 cursor, float reach, int mask, RockCell target, float progress)
+        internal void Aim(bool visible, Vector2 origin, Vector2 end, RockCell target, float progress)
         {
-            Vector2 direction = (cursor - origin).normalized;
-            float distance = Mathf.Min(reach, Vector2.Distance(origin, cursor));
-            if (visible && distance > 0)
-            {
-                var hit = Physics2D.Raycast(origin, direction, distance, mask);
-                if (hit.collider) distance = hit.distance;
-            }
+            Vector2 ray = end - origin;
+            Vector2 direction = ray.normalized;
+            float distance = ray.magnitude;
 
             Color tint = progress > 0 ? SaleColor : ScanColor;
             for (int i = 0; i < _dashes.Length; i++)

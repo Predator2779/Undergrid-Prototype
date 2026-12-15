@@ -13,10 +13,12 @@ namespace Undergrid.Expedition
         [SerializeField] private ElementDefinition _ore;
         [SerializeField, Tooltip("Шейдер оболочки и раскрытия породы")] private Shader _shellShader;
         [SerializeField, Range(6, 96), Tooltip("Радиус ближнего астероида в клетках")]
-        private int _radius = 57;
-        [SerializeField, Range(0.1f, 0.55f), Tooltip("Масштаб гекса и шага сетки")] private float _hexScale = 0.13f;
+        private int _radius = 59;
+        [SerializeField, Range(0.1f, 0.55f), Tooltip("Шаг решётки и диаметр самого крупного гекса")] private float _hexScale = 0.18f;
         [SerializeField, Range(0, 1), Tooltip("Выраженность различий размеров гексов внутри одного астероида")]
         private float _hexVariation = 0.95f;
+        [SerializeField, Range(0, 0.6f), Tooltip("Доля природных астероидов с плотно уложенными гексами")]
+        private float _denseChance = 0.22f;
         [SerializeField, Range(0, 420), Tooltip("Дополнительные астероиды в секторе")] private int _extraAsteroids = 260;
         [SerializeField] private ElementDefinition _silver;
         [SerializeField] private ElementDefinition _amethyst;
@@ -148,7 +150,7 @@ namespace Undergrid.Expedition
                 {
                     position = rock.Body.position, velocity = rock.Body.linearVelocity, rotation = rock.Body.rotation,
                     spin = rock.Body.angularVelocity, scale = rock.CellScale, profile = rock.Profile,
-                    extent = rock.Layout.Extent, angle = rock.Layout.Angle, variation = rock.Layout.Variation,
+                    extent = rock.Layout.Extent, angle = rock.Layout.Angle, variation = rock.Layout.Variation, layoutSeed = rock.Layout.Seed,
                     sample = rock.IsContractSample, fragment = rock.IsFragment, cells = cells, excavated = excavated
                 });
             }
@@ -173,8 +175,11 @@ namespace Undergrid.Expedition
             int stride = archiveVersion == 1 ? 5 : 4;
             foreach (RunArchive.Body data in saved)
             {
+                int seed = archiveVersion >= 4 ? data.layoutSeed :
+                    unchecked(_seed ^ Mathf.RoundToInt(data.angle * 10000) ^ Mathf.RoundToInt(data.extent * 1000));
+                var layout = new HexLayout(data.scale, seed, data.variation, data.extent, data.angle);
                 Asteroid rock = CreateBody(data.position, Quaternion.Euler(0, 0, data.rotation),
-                    Mathf.Clamp(data.profile, 0, ShellColors.Length - 1), new HexLayout(data.scale, data.extent, data.angle, data.variation));
+                    Mathf.Clamp(data.profile, 0, ShellColors.Length - 1), layout);
                 rock.IsContractSample = data.sample;
                 rock.IsFragment = data.fragment;
                 if (data.sample)
@@ -232,12 +237,11 @@ namespace Undergrid.Expedition
             var random = new System.Random(unchecked(_seed * 1657 + index));
             float phase = (float)random.NextDouble() * 6.28f;
             float offset = (float)random.NextDouble() * 100f;
-            bool regular = index != 0 && random.Next(100) < 4;
+            bool dense = index != 0 && random.NextDouble() < _denseChance;
             int notchSide = random.Next(2);
-            float variation = regular ? _hexVariation * 0.72f : _hexVariation;
-            var layout = new HexLayout(scale, radius * scale, phase, variation);
+            var layout = new HexLayout(scale, random.Next(), dense ? 0 : _hexVariation);
             Asteroid body = CreateBody(position, Quaternion.Euler(0, 0, index * 51), profile, layout);
-            foreach (var coord in HexUtils.GenerateHexagon(radius + (regular ? 0 : radius / 4)))
+            foreach (var coord in HexUtils.GenerateHexagon(radius + radius / 4))
             {
                 float x = (coord.q + coord.r * 0.5f) / radius;
                 float y = coord.r * 0.866f / radius;
@@ -246,24 +250,16 @@ namespace Undergrid.Expedition
                     0.07f * Mathf.Cos(angle * 5 - phase);
                 // Вдавленная сторона создаёт карман для посадки; зерно определяет его сторону.
                 float notch = Vector2.Distance(new Vector2(x, y), new Vector2(notchSide == 0 ? 0.88f : -0.88f, 0.52f));
-                if (!regular && (x * x + y * y > edge * edge || notch < 0.24f)) continue;
+                if (x * x + y * y > edge * edge || notch < 0.24f) continue;
                 if (index == 0 && coord.r != 0 && coord.q < -radius + 2 && Mathf.Abs(coord.r) < 4) continue;
 
                 float vein = Mathf.PerlinNoise(coord.q * 0.081f + offset, coord.r * 0.095f + 8.2f);
-                ElementDefinition material = regular
-                    ? Mathf.Max(Mathf.Abs(coord.q), Mathf.Abs(coord.r), Mathf.Abs(coord.q + coord.r)) switch
-                    {
-                        var ring when ring < radius * 0.3f => _amethyst,
-                        var ring when ring < radius * 0.56f => _silver,
-                        var ring when ring < radius * 0.76f => _ore,
-                        _ => _rock
-                    }
-                    : PickOre(vein, profile);
+                ElementDefinition material = PickOre(vein, profile);
                 AddCell(body, coord.q, coord.r, material);
             }
 
             // У части тел выступ держится на одной клетке в выемке.
-            if (index == 0 || !regular && random.Next(3) == 0)
+            if (index == 0 || random.Next(3) == 0)
                 AddFracturedSpur(body, radius, index == 0);
 
             var groups = HexConnectivity.Partition(body.Cells.Keys);
@@ -386,13 +382,30 @@ namespace Undergrid.Expedition
             return target;
         }
 
-        internal RockCell Locate(Vector2 origin, Vector2 aim, float reach)
+        internal RockCell Locate(Vector2 origin, Vector2 aim, float reach, out Vector2 contact)
         {
-            Vector2 direction = (aim - origin).normalized;
-            var hit = Physics2D.Raycast(origin, direction, reach, RockMask);
-            if (!hit.rigidbody || !hit.rigidbody.TryGetComponent(out Asteroid body)) return null;
-            Vector2 inside = hit.point - hit.normal * (body.CellScale * 0.08f);
-            return AsteroidGeometry.Pick(body, body.transform.InverseTransformPoint(inside));
+            Vector2 delta = aim - origin;
+            float length = Mathf.Min(delta.magnitude, reach);
+            Vector2 direction = delta.normalized;
+            contact = origin + direction * length;
+            if (length <= 0) return null;
+            var hit = Physics2D.Raycast(origin, direction, length, RockMask);
+            if (!hit.collider) return null;
+            if (!hit.rigidbody || !hit.rigidbody.TryGetComponent(out Asteroid body))
+            {
+                contact = hit.point;
+                return null;
+            }
+            return TraceBody(body, hit.point, contact, out contact);
+        }
+
+        private static RockCell TraceBody(Asteroid body, Vector2 start, Vector2 end, out Vector2 contact)
+        {
+            var frame = body.transform;
+            RockCell cell = AsteroidGeometry.Trace(body, frame.InverseTransformPoint(start),
+                frame.InverseTransformPoint(end), out Vector2 local);
+            contact = cell == null ? end : (Vector2)frame.TransformPoint(local);
+            return cell;
         }
 
         internal RockCell CellUnderPointer(Vector2 point)

@@ -66,6 +66,33 @@ namespace Undergrid.Expedition
             return null;
         }
 
+        internal static RockCell Trace(Asteroid body, Vector2 start, Vector2 end, out Vector2 contact)
+        {
+            HexLayout layout = body.Layout;
+            Vector2 a = layout.Axial(start);
+            Vector2 b = layout.Axial(end);
+            // В старом контуре луч в координатах решётки изгибается. Окно шире на пару ячеек.
+            int margin = layout.Extent > 0 ? 3 : 1;
+            int left = Mathf.FloorToInt(Mathf.Min(a.x, b.x)) - margin;
+            int right = Mathf.CeilToInt(Mathf.Max(a.x, b.x)) + margin;
+            int bottom = Mathf.FloorToInt(Mathf.Min(a.y, b.y)) - margin;
+            int top = Mathf.CeilToInt(Mathf.Max(a.y, b.y)) + margin;
+            Vector2 segment = end - start;
+            RockCell result = null;
+            float nearest = float.PositiveInfinity;
+            for (int r = bottom; r <= top; r++)
+            for (int q = left; q <= right; q++)
+            {
+                if (!body.Cells.TryGetValue((q, r), out RockCell cell) ||
+                    !cell.Intersect(start, segment, out float fraction) || fraction >= nearest) continue;
+                nearest = fraction;
+                result = cell;
+            }
+
+            contact = result == null ? start : start + segment * nearest;
+            return result;
+        }
+
         internal void Rebuild(Dictionary<(int q, int r), RockCell> cells, HashSet<(int q, int r)> excavated,
             HexLayout layout, int backingGap)
         {
@@ -77,8 +104,9 @@ namespace Undergrid.Expedition
             var faces = new List<Vector2>(cells.Count * 7);
             var edges = new Dictionary<Vector2Int, Vector2Int>();
 
-            void AddFace(Vector2Int key, Vector2 center, Color32 tint, Vector4 data)
+            void AddFace(Vector2Int key, Vector2 center, float diameter, Color32 tint, Vector4 data)
             {
+                bool aligned = data.z > 0.5f || !layout.Porous || (layout.Extent == 0 && diameter == layout.Scale);
                 int start = vertices.Count;
                 vertices.Add(center);
                 colors.Add(tint);
@@ -88,11 +116,12 @@ namespace Undergrid.Expedition
                 for (int i = 0; i < Corners.Length; i++)
                 {
                     Vector2Int corner = Corners[i];
-                    vertices.Add(layout.Point(key + corner));
+                    Vector2 face = new(corner.x * HexLayout.HalfWidth, corner.y * HexLayout.QuarterHeight);
+                    vertices.Add(aligned ? layout.Point(key + corner) : center + face * diameter);
                     colors.Add(tint);
                     shell.Add(data);
                     centers.Add(center);
-                    faces.Add(new Vector2(corner.x * HexLayout.HalfWidth, corner.y * HexLayout.QuarterHeight));
+                    faces.Add(face);
                     triangles.Add(start);
                     triangles.Add(start + 1 + i);
                     triangles.Add(start + 1 + (i + 1) % Corners.Length);
@@ -114,7 +143,7 @@ namespace Undergrid.Expedition
                 float clue = cell.Fracture ? 1f :
                     boundary && cell.Material.Value > 0 && (key.q - 3 * key.r) % 9 == 0 ? 0.38f : 0f;
                 float grain = Mathf.PerlinNoise(key.q * 0.72f + 50, key.r * 0.56f + 20);
-                AddFace(center, cell.Center, cell.Tint, new Vector4(clue, boundary ? 1 : 0, 0, grain));
+                AddFace(center, cell.Center, cell.Diameter, cell.Tint, new Vector4(clue, boundary ? 1 : 0, 0, grain));
             }
 
             System.Predicate<(int q, int r)> isSolid = cells.ContainsKey;
@@ -123,7 +152,7 @@ namespace Undergrid.Expedition
             foreach (var key in excavated)
             {
                 if (!HexConnectivity.SupportsBacking(key, isSolid, wasExcavated, backingGap)) continue;
-                AddFace(HexLayout.KeyCenter(key), layout.Center(key), new Color32(0, 0, 0, 255),
+                AddFace(HexLayout.KeyCenter(key), layout.Center(key), layout.Scale, new Color32(0, 0, 0, 255),
                     new Vector4(0, 0, 1, 0.5f));
             }
 
@@ -209,17 +238,37 @@ namespace Undergrid.Expedition
         internal Asteroid Owner;
         internal bool Active = true;
 
+        private static readonly Vector2[] Axes = { Vector2.right, new(0.5f, 0.8660254f), new(0.5f, -0.8660254f) };
+
         internal bool Contains(Vector2 point)
         {
-            var layout = Owner.Layout;
-            Vector2Int center = HexLayout.KeyCenter(Key);
-            Vector2Int[] corners = AsteroidGeometry.Corners;
-            Vector2 previous = layout.Point(center + corners[^1]);
-            foreach (Vector2Int corner in corners)
+            Vector2 relative = point - Center;
+            float limit = Diameter * HexLayout.HalfWidth + 0.000001f;
+            foreach (Vector2 axis in Axes)
+                if (Mathf.Abs(Vector2.Dot(relative, axis)) > limit) return false;
+            return true;
+        }
+
+        internal bool Intersect(Vector2 start, Vector2 segment, out float entry)
+        {
+            Vector2 relative = start - Center;
+            float limit = Diameter * HexLayout.HalfWidth;
+            entry = 0;
+            float exit = 1;
+            foreach (Vector2 axis in Axes)
             {
-                Vector2 next = layout.Point(center + corner);
-                if (Cross(next - previous, point - previous) > 0.000001f) return false;
-                previous = next;
+                float origin = Vector2.Dot(relative, axis);
+                float direction = Vector2.Dot(segment, axis);
+                if (Mathf.Abs(direction) < 0.000001f)
+                {
+                    if (Mathf.Abs(origin) > limit) return false;
+                    continue;
+                }
+                float first = (-limit - origin) / direction;
+                float last = (limit - origin) / direction;
+                entry = Mathf.Max(entry, Mathf.Min(first, last));
+                exit = Mathf.Min(exit, Mathf.Max(first, last));
+                if (exit < entry) return false;
             }
             return true;
         }
@@ -231,26 +280,12 @@ namespace Undergrid.Expedition
             Tint = tint;
             Owner = owner;
             Fracture = fracture;
-            HexLayout layout = owner.Layout;
-            Vector2Int origin = HexLayout.KeyCenter(key);
-            Center = layout.Point(origin);
-            Vector2Int[] corners = AsteroidGeometry.Corners;
-            Vector2 previous = layout.Point(origin + corners[^1]) - Center;
-            float twiceArea = 0;
-            float radiusSquared = 0;
-            foreach (Vector2Int corner in corners)
-            {
-                Vector2 next = layout.Point(origin + corner) - Center;
-                twiceArea += Cross(previous, next);
-                radiusSquared = Mathf.Max(radiusSquared, next.sqrMagnitude);
-                previous = next;
-            }
-            Area = Mathf.Abs(twiceArea) * 0.5f;
-            Radius = Mathf.Sqrt(radiusSquared);
-            Diameter = Mathf.Sqrt(Area / UnitHexArea);
+            Center = owner.Layout.Center(key);
+            Diameter = owner.Layout.Diameter(key);
+            Radius = Diameter * 0.5f;
+            Area = UnitHexArea * Diameter * Diameter;
             MiningSeconds = material.DigTime * Mathf.Clamp(0.42f + Diameter / 0.23f, 0.65f, 3.8f);
         }
 
-        private static float Cross(Vector2 first, Vector2 second) => first.x * second.y - first.y * second.x;
     }
 }
