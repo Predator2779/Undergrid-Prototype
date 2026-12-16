@@ -30,7 +30,7 @@ namespace Undergrid.Expedition
         private float _deckX;
         internal bool Inside => _rooms.gameObject.activeSelf;
         internal float DeckX => _deckX;
-        internal Vector2 Entrance => _root.TransformPoint(new Vector2(TerminalX, SurfaceY + 0.55f));
+        internal Vector2 Entrance => _root.TransformPoint(new Vector2(TerminalX, SurfaceY + 0.30f));
         internal Vector2 RecoveryBay => _root.TransformPoint(new Vector2(BayX, BayY));
         internal Vector2 DeckPosition => _root.TransformPoint(new Vector2(_deckX, DeckY + 0.29f));
         internal bool AtDoor => Mathf.Abs(_deckX - ExitX) < 0.52f;
@@ -41,8 +41,8 @@ namespace Undergrid.Expedition
             get => _menu.Visible;
             set { if (!value) _menu.Hide(); }
         }
-        internal void Open(Sortie cargo, RecoveryContract contract, float capacity, float reinforcedCapacity,
-            float sampleMass) => _menu.Show(cargo, contract, capacity, reinforcedCapacity, sampleMass);
+        internal void Open(Sortie cargo, RecoveryContract contract, System.Func<AssignmentRow[]> assignments) =>
+            _menu.Show(cargo, contract, assignments);
         internal void OpenHold(Sortie cargo) => _menu.ShowHold(cargo);
         internal Vector2 Dock => _root.TransformPoint(new Vector2(1.7f, SurfaceY + 1.21f));
         internal Vector2 Terminal => Inside ? (Vector2)_root.TransformPoint(new Vector2(ConsoleX, DeckY + 0.45f)) : Entrance;
@@ -65,13 +65,13 @@ namespace Undergrid.Expedition
             var platform = ground.AddComponent<BoxCollider2D>();
             platform.size = new Vector2(PadWidth, PadHeight);
             Platform = platform;
-            _dockLight = Renderer("Посадочные огни", new Vector2(1.7f, SurfaceY + 0.025f),
-                new Vector2(3.2f, 0.055f), IdleLight, 2);
+            _dockLight = Renderer("Индикатор посадки", new Vector2(1.7f, SurfaceY - 0.16f),
+                new Vector2(0.82f, 0.10f), IdleLight, 2);
             for (int i = 0; i < _landingLights.Length; i++)
             {
                 float x = -5.4f + 1.2f * i;
-                Renderer("Разметка настила", new Vector2(x, SurfaceY - 0.12f),
-                    new Vector2(0.52f, 0.028f), new Color(0.55f, 0.40f, 0.23f), 2);
+                Renderer("Шов секции настила", new Vector2(x, SurfaceY - PadHeight * 0.56f),
+                    new Vector2(0.028f, 0.28f), new Color(0.23f, 0.34f, 0.43f), 2);
                 _landingLights[i] = Renderer("Посадочный огонь", new Vector2(x, SurfaceY + 0.045f),
                     new Vector2(0.17f, 0.09f), IdleLight, 3);
             }
@@ -86,7 +86,10 @@ namespace Undergrid.Expedition
                 new Vector2(0.12f, 0.12f), new Color(0.45f, 0.95f, 0.76f), 2);
             Renderer("Световая панель приёмки", new Vector2(TerminalX, SurfaceY + 1.06f),
                 new Vector2(1.55f, 0.10f), new Color(0.36f, 0.84f, 0.75f), 2);
+            Renderer("Кромка настила", new Vector2(0, SurfaceY - 0.055f),
+                new Vector2(PadWidth, 0.09f), new Color(0.34f, 0.46f, 0.52f), 2);
             _facade = BuildFacade();
+            AttachStationCore();
             _rooms = BuildRooms();
             _rooms.gameObject.SetActive(false);
             BuildAntenna();
@@ -148,14 +151,37 @@ namespace Undergrid.Expedition
             return distance.sqrMagnitude <= radius * radius;
         }
 
+        private void AttachStationCore()
+        {
+            var original = _root.GetComponent<SpriteRenderer>();
+            if (!original || !original.sprite) return;
+            var core = new GameObject("Нижний модуль станции");
+            core.transform.SetParent(_facade, false);
+            core.transform.localPosition = new Vector2(0, -4.15f);
+            core.transform.localScale = Vector3.one * 1.65f;
+            var visual = core.AddComponent<SpriteRenderer>();
+            visual.sprite = original.sprite;
+            visual.sharedMaterial = original.sharedMaterial;
+            visual.sortingLayerID = original.sortingLayerID;
+            visual.sortingOrder = 0;
+            original.enabled = false;
+        }
+
         private Transform BuildFacade()
         {
             Transform facade = Group("Корпус станции");
             Renderer("Обшивка нижнего уровня", new Vector2(0, -2.48f),
                 new Vector2(10.3f, 1.95f), new Color(0.13f, 0.20f, 0.28f), 1, facade);
             for (int i = 0; i < 7; i++)
-                Renderer("Иллюминатор", new Vector2(-4.2f + i * 1.40f, -2.15f),
-                    new Vector2(0.68f, 0.30f), new Color(0.31f, 0.55f, 0.59f), 2, facade);
+            {
+                float x = -4.2f + i * 1.40f;
+                Renderer("Рама иллюминатора", new Vector2(x, -2.15f), new Vector2(0.85f, 0.41f),
+                    new Color(0.22f, 0.36f, 0.45f), 2, facade);
+                Renderer("Иллюминатор", new Vector2(x, -2.13f), new Vector2(0.67f, 0.26f),
+                    new Color(0.34f, 0.58f, 0.62f), 3, facade);
+                Renderer("Панель обслуживания", new Vector2(x, -2.72f), new Vector2(0.95f, 0.36f),
+                    new Color(0.17f, 0.25f, 0.33f), 2, facade);
+            }
             return facade;
         }
 
@@ -175,7 +201,12 @@ namespace Undergrid.Expedition
                 Renderer("Потолочное освещение", new Vector2(x, DeckY + 1.38f),
                     new Vector2(1.10f, 0.045f), light, 2, rooms);
             }
-            Renderer("Лестница к шлюзу", new Vector2(ExitX, DeckY + 0.83f), new Vector2(0.49f, 1.6f), frame, 2, rooms);
+            Renderer("Рама внутреннего люка", new Vector2(ExitX, DeckY + 0.66f),
+                new Vector2(0.78f, 1.29f), frame, 2, rooms);
+            Renderer("Внутренний люк", new Vector2(ExitX, DeckY + 0.60f),
+                new Vector2(0.60f, 1.15f), wall, 2, rooms);
+            Renderer("Лестница к люку", new Vector2(ExitX, DeckY + 0.83f),
+                new Vector2(0.34f, 1.6f), frame, 2, rooms);
             for (int i = 0; i < 8; i++)
                 Renderer("Ступень", new Vector2(ExitX, DeckY + 0.16f + i * 0.19f), new Vector2(0.37f, 0.032f), light, 3, rooms);
             Renderer("Торговый терминал", new Vector2(ConsoleX, DeckY + 0.32f),
@@ -187,7 +218,8 @@ namespace Undergrid.Expedition
             {
                 Vector2 center = new(2f + x * 0.91f, DeckY + 0.25f + y * 0.52f);
                 Renderer("Складской контейнер", center, new Vector2(0.82f, 0.44f), frame, 2, rooms);
-                Renderer("Замок контейнера", center, new Vector2(0.13f, 0.13f), FlightEffects.SaleColor, 3, rooms);
+                Renderer("Панель контейнера", center, new Vector2(0.68f, 0.32f), wall, 3, rooms);
+                Renderer("Замок контейнера", center + Vector2.right * 0.19f, new Vector2(0.10f, 0.10f), FlightEffects.SaleColor, 4, rooms);
             }
             return rooms;
         }

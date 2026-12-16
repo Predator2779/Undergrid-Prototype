@@ -73,7 +73,7 @@ namespace Undergrid.Expedition
             _landmarks.Add((transform.position, 13f, 0, 0, CelestialKind.Asteroid));
             _landmarks.Add(((Vector2)transform.position + _sampleOffset, 4f, 0, 0, CelestialKind.Asteroid));
             _landmarks.Add((StationOrigin, StationClearance, 0, 0, CelestialKind.Asteroid));
-            _landmarks.Add((new Vector2(30, 25), 6f, 15, 0.29f, CelestialKind.Crystalloid));
+            _landmarks.Add((new Vector2(44, 32), 6f, 15, 0.29f, CelestialKind.Crystalloid));
             float phase = Range(random, 0, Mathf.PI * 2f);
             for (int i = 0; i <= planets; i++)
             {

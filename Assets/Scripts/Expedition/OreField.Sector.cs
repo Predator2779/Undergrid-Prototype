@@ -82,6 +82,17 @@ namespace Undergrid.Expedition
         };
 
         // Каналы образуют дерево с общим входом. Крупные и мелкие блоки укладываются только вне проходов.
+        private static bool IsStarterTunnel(Vector2 point, float width)
+        {
+            var mouth = new Vector2(-1.16f, 0.31f);
+            var elbow = new Vector2(-0.67f, 0.24f);
+            var junction = new Vector2(-0.43f, 0.34f);
+            return NearSegment(point, mouth, elbow, width) ||
+                NearSegment(point, elbow, junction, width) ||
+                NearSegment(point, junction, new Vector2(-0.23f, 0.50f), width * 0.85f) ||
+                NearSegment(point, junction, new Vector2(-0.31f, 0.12f), width * 0.85f);
+        }
+
         private static bool IsTunnel(Vector2 point, float angle, float width, bool rooms, float roomMargin = 0)
         {
             float c = Mathf.Cos(angle);

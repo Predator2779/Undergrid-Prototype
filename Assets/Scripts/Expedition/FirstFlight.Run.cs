@@ -120,7 +120,7 @@ namespace Undergrid.Expedition
             if (saved.mode == 1)
             {
                 _cabin.RestoreDeck(saved.deckPosition);
-                _zoom = _cabinZoom;
+                SetViewZoom(_cabinZoom);
             }
             else if (saved.mode == 3) EnterStation(saved.deckPosition);
             else if (saved.mode == 4) EnterLadder(saved.deckPosition);
@@ -130,7 +130,7 @@ namespace Undergrid.Expedition
                 _miner.simulated = true;
                 PlaceMiner(saved.minerPosition, saved.minerAngle);
                 _miner.linearVelocity = saved.minerVelocity;
-                _zoom = _minerZoom;
+                SetViewZoom(_minerDefaultZoom);
             }
             if (saved.drops != null)
                 foreach (RunArchive.Drop drop in saved.drops)
@@ -148,7 +148,7 @@ namespace Undergrid.Expedition
             Cargo.Recharge();
             _oxygen = 100;
             _emergencyUsed = false;
-            _zoom = 3.35f;
+            SetViewZoom(3.35f);
             PlaceMiner(_port.DeckPosition, 0);
             CancelDig();
             ResetIntent();
@@ -161,11 +161,10 @@ namespace Undergrid.Expedition
             _port.Exit();
             PlaceMiner(_port.Entrance, 0);
             _miner.simulated = true;
-            _miner.linearVelocity = Vector2.zero;
+            _miner.linearVelocity = _port.Support.GetPointVelocity(_port.Entrance);
             _motor.Reset();
             Physics2D.SyncTransforms();
-            _motor.Move(Vector2.zero, true, false, 0, _minerSpeed, _surfaceTolerance);
-            _zoom = _minerZoom;
+            SetViewZoom(_minerDefaultZoom);
             ResetIntent();
         }
 

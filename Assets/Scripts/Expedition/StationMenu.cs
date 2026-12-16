@@ -17,7 +17,7 @@ namespace Undergrid.Expedition
         private static readonly Color TextColor = new(0.91f, 0.95f, 0.98f);
         private static readonly Color Secondary = new(0.62f, 0.70f, 0.78f);
         private static readonly Color Warning = new(1f, 0.76f, 0.52f);
-        private static readonly string[] Tabs = { "Торговля", "Склад", "Улучшения", "Строительство", "Контракт" };
+        private static readonly string[] Tabs = { "Торговля", "Склад", "Улучшения", "Строительство", "Контракты" };
         private static readonly string[] Places = { "Ранец", "Трюм", "Склад" };
         private readonly GameObject _canvas;
         private readonly RectTransform _panel;
@@ -32,9 +32,7 @@ namespace Undergrid.Expedition
         private RectTransform _content;
         private Sortie _cargo;
         private RecoveryContract _contract;
-        private float _baseCapacity;
-        private float _reinforcedCapacity;
-        private float _sampleMass;
+        private System.Func<AssignmentRow[]> _assignments;
         private int _tab;
         private int _source = 1;
         private int _quantity = 1;
@@ -76,7 +74,7 @@ namespace Undergrid.Expedition
             Hide();
         }
 
-        internal void Show(Sortie cargo, RecoveryContract contract, float capacity, float reinforcedCapacity, float sampleMass)
+        internal void Show(Sortie cargo, RecoveryContract contract, System.Func<AssignmentRow[]> assignments)
         {
             ResetSelection();
             _holdOnly = false;
@@ -84,9 +82,7 @@ namespace Undergrid.Expedition
             _source = (int)Sortie.Place.Hold;
             _cargo = cargo;
             _contract = contract;
-            _baseCapacity = capacity;
-            _reinforcedCapacity = reinforcedCapacity;
-            _sampleMass = sampleMass;
+            _assignments = assignments;
             _canvas.SetActive(true);
             Refresh();
         }
@@ -95,6 +91,7 @@ namespace Undergrid.Expedition
         {
             ResetSelection();
             _holdOnly = true;
+            _source = (int)Sortie.Place.Hold;
             _cargo = cargo;
             _canvas.SetActive(true);
             Refresh();
@@ -146,27 +143,32 @@ namespace Undergrid.Expedition
         {
             var list = Box(_content, "Список запасов", new Rect(0.035f, 0.113f, 0.54f, 0.608f), Card);
             var details = Box(_content, "Операция", new Rect(0.592f, 0.113f, 0.373f, 0.608f), Card);
-            if (_holdOnly)
-                Text(list, new Rect(0.047f, 0.79f, 0.9f, 0.16f), "В ранце", 26, TextColor, bold: true);
-            else DrawStockTabs(list);
-
-            var place = _holdOnly ? Sortie.Place.Pack : (Sortie.Place)_source;
+            DrawStockTabs(list);
+            var place = (Sortie.Place)_source;
             var items = _cargo.Items(place);
             DrawStockList(list, items);
             if (_selected is CargoKind selected && items.TryGetValue(selected, out int limit))
-                DrawOperation(details, place, selected, limit);
+            {
+                if (_holdOnly && place == Sortie.Place.Hold)
+                {
+                    Text(details, new Rect(0.08f, 0.64f, 0.84f, 0.15f), selected.Name, 27, TextColor, bold: true);
+                    Text(details, new Rect(0.08f, 0.51f, 0.84f, 0.10f), $"В трюме · {limit} ед.", 18, Secondary);
+                }
+                else DrawOperation(details, place, selected, limit);
+            }
             else
             {
                 Icon(details, new Rect(0.082f, 0.68f, 0.13f, 0.125f), Secondary);
                 Text(details, new Rect(0.08f, 0.51f, 0.82f, 0.14f),
                     items.Count == 0 ? "Отсек пуст" : "Выберите материал", 28, TextColor, bold: true);
-                if (items.Count > 0) Text(details, new Rect(0.08f, 0.39f, 0.84f, 0.1f),
+                if (items.Count > 0 && (!_holdOnly || place == Sortie.Place.Pack)) Text(details, new Rect(0.08f, 0.39f, 0.84f, 0.1f),
                     "Количество можно изменить перед операцией.", 16, Secondary);
             }
             if (_holdOnly && _cargo.PackCount > 0 && _cargo.HoldCount < _cargo.HoldSize)
                 Action(details, new Rect(0.08f, 0.074f, 0.84f, 0.102f), "Выгрузить всё, что помещается", () =>
                 {
                     int moved = _cargo.UnloadPack();
+                    if (moved > 0) _source = (int)Sortie.Place.Hold;
                     FinishOperation(moved > 0, $"Переложено {moved} ед.", "В трюме нет места");
                 }, fontSize: 16);
         }
@@ -262,6 +264,7 @@ namespace Undergrid.Expedition
                 Action(details, new Rect(0.08f, 0.20f, 0.84f, 0.13f), "Переложить в трюм", () =>
                 {
                     bool moved = _cargo.Move(Sortie.Place.Pack, Sortie.Place.Hold, selected, _quantity);
+                    if (moved) _source = (int)Sortie.Place.Hold;
                     FinishOperation(moved, $"Переложено {_quantity} ед.", "Недостаточно места в трюме");
                 }, true);
                 return;
@@ -337,11 +340,13 @@ namespace Undergrid.Expedition
         {
             int[] counts = { _cargo.PackCount, _cargo.HoldCount, _cargo.WarehouseCount };
             int[] limits = { _cargo.PackSize, _cargo.HoldSize, _cargo.WarehouseSize };
-            for (int i = 0; i < Places.Length; i++)
+            int count = _holdOnly ? 2 : Places.Length;
+            float width = 0.914f / count;
+            for (int i = 0; i < count; i++)
             {
                 int source = i;
                 bool active = _source == i;
-                var tab = Action(list, new Rect(0.047f + i * 0.305f, 0.765f, 0.289f, 0.18f), Places[i], () =>
+                var tab = Action(list, new Rect(0.047f + i * width, 0.765f, width - 0.015f, 0.18f), Places[i], () =>
                 {
                     _source = source;
                     _stockList = null;
@@ -352,7 +357,7 @@ namespace Undergrid.Expedition
                 }, active, labelVisible: false, tab: true);
                 Text(tab, new Rect(0.075f, 0.52f, 0.85f, 0.40f), Places[i], 17,
                     active ? Primary : TextColor, bold: true);
-                if (i == (int)Sortie.Place.Hold && !active) continue;
+                if (i == (int)Sortie.Place.Hold && !active && !_holdOnly) continue;
                 Text(tab, new Rect(0.075f, 0.20f, 0.85f, 0.30f), $"{counts[i]} / {limits[i]} ед.", 14, Secondary);
                 Box(tab, "Ёмкость", new Rect(0.077f, 0.13f, 0.846f, 0.045f), Ink, false);
                 float fraction = (float)counts[i] / limits[i];
@@ -369,37 +374,24 @@ namespace Undergrid.Expedition
                 DrawGear();
                 return;
             }
-            var panel = Box(_content, "Заказ и оборудование", new Rect(0.035f, 0.113f, 0.93f, 0.608f), Card);
-            Text(panel, new Rect(0.06f, 0.77f, 0.88f, 0.16f),
-                "Доставить образец К-17", 31, TextColor, bold: true);
-            Text(panel, new Rect(0.06f, 0.60f, 0.88f, 0.14f),
-                _contract.Completed ? $"Образец принят. Выплачено {_contract.Reward} кр."
-                : $"Целый образец · {_sampleMass:0.#} т     Награда · {_contract.Reward} кр.", 22, Primary);
-            Text(panel, new Rect(0.06f, 0.39f, 0.88f, 0.17f),
-                _contract.Completed
-                    ? "Новый контракт открыт в журнале заданий (J)."
-                    : _contract.Reinforced
-                        ? $"Трос установлен · до {_reinforcedCapacity:0.#} т. Следуйте к метке К-17 у края экрана."
-                        : $"Грузоподъёмность  {_baseCapacity:0.#} → {_reinforcedCapacity:0.#} т. Для оплаты продайте руду.",
-                19, Secondary);
 
-            if (!_contract.Reinforced)
+            var panel = Box(_content, "Доска контрактов", new Rect(0.035f, 0.113f, 0.93f, 0.608f), Card);
+            Text(panel, new Rect(0.027f, 0.87f, 0.92f, 0.10f), "Доступные заказы станции", 24, TextColor, bold: true);
+            AssignmentRow[] entries = _assignments();
+            for (int i = 0; i < entries.Length; i++)
             {
-                if (_cargo.Credits >= _contract.UpgradePrice)
-                {
-                    Action(panel, new Rect(0.06f, 0.14f, 0.37f, 0.17f),
-                        $"Купить трос · {_contract.UpgradePrice} кр.", () =>
-                        {
-                            _contract.TryBuyReinforcement(_cargo);
-                            Refresh();
-                        }, true);
-                }
-                else Text(panel, new Rect(0.06f, 0.15f, 0.88f, 0.15f),
-                    $"До покупки не хватает {_contract.UpgradePrice - _cargo.Credits} кр.", 20, TextColor);
+                AssignmentRow entry = entries[i];
+                float y = 0.695f - i * 0.163f;
+                var row = Box(panel, entry.Title, new Rect(0.027f, y, 0.946f, 0.149f), Border);
+                Text(row, new Rect(0.025f, 0.54f, 0.70f, 0.40f), entry.Title, 20, TextColor, bold: true);
+                Text(row, new Rect(0.025f, 0.07f, 0.70f, 0.45f), entry.Detail.Replace('\n', ' '), 15, Secondary);
+                var status = new Rect(0.755f, 0.17f, 0.215f, 0.66f);
+                if (entry.Apply != null) Action(row, status, entry.Button, () => { entry.Apply(); Refresh(); }, true);
+                else Text(row, status, entry.Button, 17, Secondary, TextAnchor.MiddleCenter);
             }
         }
 
-private void DrawGear()
+        private void DrawGear()
         {
             var panel = Box(_content, "Оборудование", new Rect(0.035f, 0.113f, 0.93f, 0.608f), Card);
             for (int i = 0; i < GearGroups.Length; i++)

@@ -56,6 +56,20 @@ namespace Undergrid.Expedition
             Notify(ToolName);
         }
 
+        private string MissingMiningSkill(RockCell cell)
+        {
+            var skill = RecoveryContract.MineralSkill(cell.Material.Id);
+            int level = cell.Material.Id switch
+            {
+                "gold" or "platinum" => 2,
+                "iron" or "silver" or "amethyst" or "crystal" => 1,
+                _ => 0
+            };
+            if (Contract.Level(skill) >= level) return null;
+            string name = skill == RecoveryContract.Gear.Metallurgy ? "Металлургия" : "Кристаллы";
+            return $"Нужен навык «{name}» · уровень {level}";
+        }
+
         private float ToolSpeed(RockCell cell)
         {
             var skill = RecoveryContract.MineralSkill(cell.Material.Id);
@@ -185,29 +199,44 @@ namespace Undergrid.Expedition
             SaveRun();
         }
 
-        private RunMenu.JournalItem JournalItem(int bit, string text, bool completed)
-        {
-            if (completed) return new RunMenu.JournalItem(text, "Выполнено", null);
-            if (!JobAccepted(bit)) return new RunMenu.JournalItem(text, "Взять", () => AcceptJob(bit));
-            return new RunMenu.JournalItem(text, JobTracked(bit) ? "Скрыть с экрана" : "Показать на экране",
-                () => ToggleJobTracking(bit));
-        }
+        private AssignmentRow[] JournalEntries() => AssignmentEntries(false);
+        private AssignmentRow[] ContractEntries() => AssignmentEntries(true);
 
-        private RunMenu.JournalItem[] JournalEntries()
+        private AssignmentRow[] AssignmentEntries(bool terminal)
         {
-            var entries = new RunMenu.JournalItem[Jobs.Length + (Contract.Completed ? 2 : 1)];
+            var entries = new System.Collections.Generic.List<AssignmentRow>();
             for (int i = 0; i < Jobs.Length; i++)
             {
                 var job = Jobs[i];
                 int bit = 1 << i;
-                entries[i] = JournalItem(bit,
-                    $"{job.title} · {Mathf.Min(JobProgress(i), job.target)}/{job.target} · {job.reward} кр.\n{job.detail}",
+                Add(bit, job.title,
+                    $"{job.detail} · {Mathf.Min(JobProgress(i), job.target)}/{job.target} · {job.reward} кр.",
                     (_journal & bit) != 0);
             }
-            entries[Jobs.Length] = JournalItem(SampleJobBit, ContractObjective, Contract.Completed);
+            Add(SampleJobBit, "Образец К-17", ContractObjective, Contract.Completed);
             if (Contract.Completed)
-                entries[^1] = JournalItem(CrystalDeliveryBit, CrystalObjective, (_journal & CrystalDeliveryBit) != 0);
-            return entries;
+                Add(CrystalDeliveryBit, "Кристаллическая жила", CrystalObjective, (_journal & CrystalDeliveryBit) != 0);
+            return entries.ToArray();
+
+            void Add(int bit, string title, string detail, bool completed)
+            {
+                bool accepted = JobAccepted(bit);
+                if (!terminal && !accepted) return;
+                string label;
+                System.Action apply = null;
+                if (completed) label = "Выполнено";
+                else if (terminal)
+                {
+                    label = accepted ? "Принят" : "Взять";
+                    if (!accepted) apply = () => AcceptJob(bit);
+                }
+                else
+                {
+                    label = JobTracked(bit) ? "Скрыть" : "Отслеживать";
+                    apply = () => ToggleJobTracking(bit);
+                }
+                entries.Add(new AssignmentRow(title, detail, label, apply));
+            }
         }
 
         internal IEnumerable<string> HudObjectives()
@@ -233,7 +262,7 @@ namespace Undergrid.Expedition
                     ? $"Продайте кристаллы  {Mathf.Min(Cargo.CrystalUnitsSold, CrystalTarget)}/{CrystalTarget}"
                     : "Просканируйте кристаллоид (C)";
             }
-            if (!any) yield return "Откройте журнал (J), чтобы выбрать задание";
+            if (!any) yield return "Возьмите контракт в терминале станции";
         }
     }
 }

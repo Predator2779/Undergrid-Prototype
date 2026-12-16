@@ -20,6 +20,7 @@ namespace Undergrid.Expedition
         private readonly Rigidbody2D _miner;
         private readonly Material _material;
         private readonly LineRenderer[] _dashes = new LineRenderer[24];
+        private readonly LineRenderer[] _carrierJets = new LineRenderer[6];
         private Asteroid _aimAsteroid;
         private Tween _kickTween;
         private float _toolFlashUntil;
@@ -55,6 +56,12 @@ namespace Undergrid.Expedition
                 _dashes[i].enabled = false;
             }
 
+            for (int i = 0; i < _carrierJets.Length; i++)
+            {
+                var jet = CreateLine("Сопло перевозчика", 2);
+                jet.enabled = false;
+                _carrierJets[i] = jet;
+            }
             _vapor = CreateVapor();
         }
 
@@ -340,34 +347,61 @@ namespace Undergrid.Expedition
                 .SetEase(Ease.OutCubic).SetLink(_root.gameObject);
         }
 
-        internal void Exhaust(Rigidbody2D body, Vector2 acceleration, float turn, bool ship, bool boost)
+        internal void DrawCarrierJets(Transform ship, Vector2 localThrust, float turn, bool boost)
+        {
+            DrawJet(0, new Vector2(-1.51f, -0.13f), Vector2.left, localThrust.x / 3.2f, boost);
+            DrawJet(1, new Vector2(1.51f, -0.13f), Vector2.right, -localThrust.x / 3.2f, boost);
+            DrawJet(2, new Vector2(-0.88f, -0.49f), Vector2.down, localThrust.y / 3.2f, false);
+            DrawJet(3, new Vector2(-0.88f, 0.53f), Vector2.up, -localThrust.y / 3.2f, false);
+            Vector2 tangent = turn > 0 ? Vector2.down : Vector2.up;
+            DrawJet(4, new Vector2(1.17f, tangent.y * 0.34f), tangent, Mathf.Abs(turn), false);
+            DrawJet(5, new Vector2(-1.17f, -tangent.y * 0.44f), -tangent, Mathf.Abs(turn), false);
+
+            void DrawJet(int index, Vector2 nozzle, Vector2 direction, float intensity, bool hot)
+            {
+                LineRenderer line = _carrierJets[index];
+                line.enabled = intensity > 0.08f;
+                if (!line.enabled) return;
+                float power = Mathf.Clamp01(intensity);
+                float length = (hot ? 1.15f : 0.53f) * power * (0.9f + 0.1f * Mathf.Sin(Time.time * 62f + index));
+                line.SetPosition(0, ship.TransformPoint(nozzle));
+                line.SetPosition(1, ship.TransformPoint(nozzle + direction * length));
+                Color color = hot ? new Color(1f, 0.75f, 0.44f) : new Color(0.66f, 0.90f, 1f);
+                line.startColor = color;
+                line.endColor = new Color(color.r, color.g, color.b, 0f);
+                line.startWidth = hot ? 0.14f : 0.095f;
+                line.endWidth = 0.025f;
+            }
+        }
+
+        internal void Exhaust(Rigidbody2D body, Vector2 acceleration, float turn, bool boost)
         {
             Vector2 local = body.transform.InverseTransformDirection(acceleration);
-            Vector2 rotationArm = ship ? Vector2.right : Vector2.up;
+            Vector2 rotationArm = Vector2.up;
             for (int i = 0; i < 4; i++)
             {
                 Vector2 direction = Quaternion.Euler(0, 0, i * 90f) * Vector2.right;
                 float force = Vector2.Dot(local, direction);
-                if (force > 0.3f) Jet(body, -direction * (ship ? 0.63f : 0.19f), -direction, force, ship, boost);
+                if (force > 0.3f) Jet(body, -direction * 0.19f, -direction, force, boost);
             }
 
             if (Mathf.Abs(turn) < 0.1f) return;
             Vector2 tangent = -Vector2.Perpendicular(rotationArm) * Mathf.Sign(turn);
             float strength = Mathf.Abs(turn) * 2f;
-            rotationArm *= ship ? 0.68f : 0.19f;
-            Jet(body, rotationArm, tangent, strength, ship);
-            Jet(body, -rotationArm, -tangent, strength, ship);
+            rotationArm *= 0.19f;
+            Jet(body, rotationArm, tangent, strength);
+            Jet(body, -rotationArm, -tangent, strength);
         }
 
-        private void Jet(Rigidbody2D body, Vector2 nozzle, Vector2 direction, float strength, bool ship, bool boost = false)
+        private void Jet(Rigidbody2D body, Vector2 nozzle, Vector2 direction, float strength, bool boost = false)
         {
             Vector2 exhaust = body.transform.TransformDirection(direction);
             Vector2 p = body.transform.TransformPoint(nozzle);
-            float amount = Mathf.Clamp01(strength / (ship ? 3f : 8f));
+            float amount = Mathf.Clamp01(strength / 8f);
             var mist = boost ? new Color(1f, 0.67f, 0.35f, 0.88f) : new Color(0.61f, 0.84f, 1f, 0.65f);
             if (Random.value < amount)
                 Emit(p, body.GetPointVelocity(p) + exhaust * (1.3f + (boost ? 5.2f : 2.8f) * amount) + Random.insideUnitCircle * 0.36f,
-                    mist, 0.24f + 0.13f * amount, ship ? (boost ? 0.16f : 0.11f) : 0.073f);
+                    mist, 0.24f + 0.13f * amount, 0.073f);
         }
 
         private void Emit(Vector2 position, Vector2 velocity, Color tint, float life, float size)

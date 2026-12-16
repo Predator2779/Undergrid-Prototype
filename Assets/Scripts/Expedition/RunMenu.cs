@@ -29,22 +29,9 @@ namespace Undergrid.Expedition
         private Page _page;
         private Page _previous;
         private bool _ready;
-        private bool _confirmRestart;
         private string _message;
         private RunArchive.WorldOptions _pendingWorld;
-        internal readonly struct JournalItem
-        {
-            internal readonly string Text, Button;
-            internal readonly Action Apply;
-
-            internal JournalItem(string text, string button, Action apply)
-            {
-                Text = text;
-                Button = button;
-                Apply = apply;
-            }
-        }
-        private Func<JournalItem[]> _journal;
+        private Func<AssignmentRow[]> _journal;
         internal bool IsOpen => _canvas && _canvas.activeSelf;
 
         internal RunMenu(Transform root, Func<bool> save, Sprite panorama = null, Sprite carrier = null)
@@ -65,7 +52,7 @@ namespace Undergrid.Expedition
             var scaler = _canvas.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1024, 576);
-            scaler.matchWidthOrHeight = 0.5f;
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
             var shade = Picture(_canvas.transform, new Color(0.015f, 0.026f, 0.044f, 0.84f));
             var backdrop = (RectTransform)shade.transform;
             backdrop.anchorMin = Vector2.zero;
@@ -80,7 +67,7 @@ namespace Undergrid.Expedition
 
         internal void ShowTitle() => Open(Page.Title);
 
-        internal void ShowJournal(Func<JournalItem[]> entries)
+        internal void ShowJournal(Func<AssignmentRow[]> entries)
         {
             if (IsOpen)
             {
@@ -115,8 +102,9 @@ namespace Undergrid.Expedition
         private void Open(Page page)
         {
             _page = page;
-            if (_titleScene) _panel.sizeDelta = new Vector2(510, page == Page.World ? 546 : 526);
-            _confirmRestart = false;
+            _panel.sizeDelta = _titleScene
+                ? new Vector2(510, page == Page.World ? 546 : 526)
+                : new Vector2(438, page == Page.Journal ? 540 : 480);
             _pendingWorld = null;
             _message = null;
             _canvas.SetActive(true);
@@ -151,7 +139,7 @@ namespace Undergrid.Expedition
             layout.childControlHeight = true;
             layout.childForceExpandHeight = false;
             layout.childForceExpandWidth = true;
-            Label(_titleScene ? "UNDERGRID" : "ЭКСПЕДИЦИЯ", _titleScene ? 38 : 28, Accent, _titleScene ? 56 : 42);
+            Label("Undergrid", 34, Accent, 52);
 
             if (RunArchive.Launching)
             {
@@ -186,25 +174,21 @@ namespace Undergrid.Expedition
                     WorldFields();
                     break;
                 case Page.Pause:
-                    Label("Рейс приостановлен", 23, TextColor, 34);
+                    Label("ПАУЗА", 23, TextColor, 36);
                     Button("Продолжить", Hide, accent: true);
                     Button("Громкость", () => Audio(Page.Pause));
-                    Button("Сохранить рейс", () => { _message = _save() ? "Рейс сохранён" : "Сохранение недоступно"; Draw(); });
-                    Button(_confirmRestart ? "Подтвердить перезапуск" : "Начать рейс заново", () =>
+                    Button("Сохранить", () => { _message = _save() ? "Игра сохранена" : "Сохранение недоступно"; Draw(); });
+                    Button("Выйти в меню", () =>
                     {
-                        if (_confirmRestart) RunArchive.Start(RunArchive.Options ?? RunArchive.WorldOptions.Defaults());
-                        else { _confirmRestart = true; _message = "Текущий рейс будет сброшен"; Draw(); }
-                    });
-                    Button("Сохранить и выйти в меню", () =>
-                    {
-                        if (!_save()) { _message = "Сохранение недоступно"; Draw(); return; }
                         Time.timeScale = 1;
                         UnityEngine.SceneManagement.SceneManager.LoadScene(RunArchive.TitleScene);
                     });
                     break;
                 case Page.Journal:
                     Label("Журнал заданий", 24, TextColor, 35);
-                    foreach (JournalItem entry in _journal()) JournalRow(entry);
+                    var jobs = _journal();
+                    if (jobs.Length == 0) Label("Доступные контракты находятся в терминале станции.", 16, TextColor, 48);
+                    foreach (var entry in jobs) JournalRow(entry);
                     Button("Вернуться в рейс  ·  J", Hide, accent: true);
                     break;
                 case Page.Audio:
@@ -231,10 +215,10 @@ namespace Undergrid.Expedition
                 ship.raycastTarget = false;
                 ship.preserveAspect = true;
                 var rect = ship.rectTransform;
-                rect.anchorMin = new Vector2(0.49f, 0.21f);
-                rect.anchorMax = new Vector2(0.96f, 0.81f);
+                rect.anchorMin = new Vector2(0.53f, 0.25f);
+                rect.anchorMax = new Vector2(0.95f, 0.75f);
                 rect.offsetMin = rect.offsetMax = Vector2.zero;
-                rect.localRotation = Quaternion.Euler(0, 0, 12);
+                ship.enabled = Screen.width / (float)Screen.height >= 1.65f;
             }
             var side = Picture(shade.transform, new Color(0.023f, 0.044f, 0.070f, 0.98f)).rectTransform;
             side.anchorMin = Vector2.zero;
@@ -384,14 +368,17 @@ namespace Undergrid.Expedition
             Button("Громче", () => { changed(Mathf.Clamp01(value + 0.1f)); Draw(); }, parent: row);
         }
 
-        private void JournalRow(JournalItem entry)
+        private void JournalRow(AssignmentRow entry)
         {
             var row = Row();
-            row.GetComponent<LayoutElement>().preferredHeight = 51;
-            var caption = MakeText(row, entry.Text, 14, TextColor, TextAnchor.MiddleLeft);
+            row.GetComponent<LayoutElement>().preferredHeight = 57;
+            var caption = MakeText(row, entry.Title + "\n" + entry.Detail, 14, TextColor, TextAnchor.MiddleLeft);
             var sizing = caption.gameObject.AddComponent<LayoutElement>();
-            sizing.minWidth = 210;
+            sizing.minWidth = 215;
             sizing.flexibleWidth = 2;
+            caption.resizeTextForBestFit = true;
+            caption.resizeTextMinSize = 12;
+            caption.resizeTextMaxSize = 14;
             Button(entry.Button, () => { entry.Apply?.Invoke(); Draw(); }, enabled: entry.Apply != null, parent: row);
         }
 
@@ -399,9 +386,16 @@ namespace Undergrid.Expedition
         {
             var row = Row();
             var caption = MakeText(row, name, 16, TextColor, TextAnchor.MiddleLeft);
-            caption.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1;
+            var captionLayout = caption.gameObject.AddComponent<LayoutElement>();
+            captionLayout.minWidth = 0;
+            captionLayout.preferredWidth = 0;
+            captionLayout.flexibleWidth = 1;
+            caption.resizeTextForBestFit = true;
+            caption.resizeTextMinSize = 12;
+            caption.resizeTextMaxSize = 16;
             var background = Picture(row, Muted);
-            background.gameObject.AddComponent<LayoutElement>().preferredWidth = 108;
+            var inputLayout = background.gameObject.AddComponent<LayoutElement>();
+            inputLayout.minWidth = inputLayout.preferredWidth = 108;
             var box = background.gameObject.AddComponent<InputField>();
             var label = MakeText(background.transform, string.Empty, 18, TextColor, TextAnchor.MiddleCenter);
             Fit(label.rectTransform);
@@ -429,6 +423,9 @@ namespace Undergrid.Expedition
         {
             Text label = MakeText(_entries.transform, value, size, tint, TextAnchor.MiddleLeft);
             label.gameObject.AddComponent<LayoutElement>().preferredHeight = height;
+            label.resizeTextForBestFit = true;
+            label.resizeTextMinSize = Mathf.Max(11, size - 7);
+            label.resizeTextMaxSize = size;
         }
 
         private void Button(string caption, Action clicked, bool enabled = true, bool accent = false, Transform parent = null, int fontSize = 18)

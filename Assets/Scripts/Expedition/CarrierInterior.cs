@@ -9,7 +9,7 @@ namespace Undergrid.Expedition
         internal enum Hatch { Front, Rear }
         internal enum Spot { None, Helm, Hold, FrontHatch, RearHatch }
 
-        private const float DeckLimit = 1.41f;
+        private const float DeckLimit = 1.35f;
         private const float StepSpeed = 2.5f;
         private const float Seat = 0.67f;
         private const float CargoPanel = -0.65f;
@@ -101,7 +101,7 @@ namespace Undergrid.Expedition
                 (landing - frame).normalized, Vector2.Distance(frame, landing), _rockMask);
         }
 
-        internal bool ExitIsClear(Vector2 point) =>
+        private bool ExitIsClear(Vector2 point) =>
             !Physics2D.OverlapCircle(point, _minerRadius, _rockMask) &&
             (point - _hull.ClosestPoint(point)).sqrMagnitude >= _minerRadius * _minerRadius;
 
@@ -117,7 +117,8 @@ namespace Undergrid.Expedition
                 Spot.FrontHatch => DeckLimit,
                 _ => -DeckLimit
             };
-            return World(new Vector2(x, 0.71f));
+            float height = spot is Spot.Hold or Spot.Helm ? 1.05f : 0.65f;
+            return World(new Vector2(x, height));
         }
 
         internal void Enter(Hatch hatch) => Open(hatch == Hatch.Front ? DeckLimit : -DeckLimit);

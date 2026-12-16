@@ -9,6 +9,7 @@ namespace Undergrid.Expedition
         private FirstFlight _flight;
         private GUIStyle _body, _large, _center, _small, _right, _objective;
         private readonly GUIContent _objectiveText = new();
+        private readonly GUIContent _carrierLabel = new();
         private Rect _lastBeacon;
         private static readonly Color Ink = new(0.026f, 0.045f, 0.071f, 0.91f);
         private static readonly Color Mint = new(0.48f, 0.95f, 0.82f);
@@ -24,7 +25,7 @@ namespace Undergrid.Expedition
             if (_flight.MenuOpen || _flight.Port.IsOpen || Event.current.type != EventType.Repaint) return;
             _body ??= new GUIStyle(GUI.skin.label) { font = InterfaceFont.Regular, fontSize = 14, alignment = TextAnchor.MiddleLeft };
             _large ??= new GUIStyle(_body) { font = InterfaceFont.Bold, fontSize = 24 };
-            _center ??= new GUIStyle(_body) { alignment = TextAnchor.MiddleCenter };
+            _center ??= new GUIStyle(_body) { alignment = TextAnchor.MiddleCenter, wordWrap = false };
             _small ??= new GUIStyle(_body) { fontSize = 12 };
             _right ??= new GUIStyle(_small) { alignment = TextAnchor.MiddleRight };
             _objective ??= new GUIStyle(_small) { wordWrap = true };
@@ -139,10 +140,14 @@ namespace Undergrid.Expedition
         private void CarrierLabel(CarrierInterior.Spot spot, string label, float width, float height, float scale)
         {
             Vector3 marker = _flight.CarrierMarker(spot);
-            float x = Mathf.Clamp(marker.x / scale - 53, 12, width - 118);
-            float y = Mathf.Clamp(height - marker.y / scale - 30, 106, height - 90);
-            Fill(new Rect(x, y, 106, 23), Ink);
-            Text(new Rect(x + 4, y, 98, 23), label, Dim, _center);
+            _carrierLabel.text = label;
+            float labelWidth = Mathf.Clamp(_center.CalcSize(_carrierLabel).x + 18, 92, width - 24);
+            float x = Mathf.Clamp(marker.x / scale - labelWidth * 0.5f, 12, width - 12 - labelWidth);
+            float minY = x < 272 ? 192 : 106;
+            float y = Mathf.Clamp(height - marker.y / scale - 30, minY, height - 90);
+            Fill(new Rect(x, y, labelWidth, 23), Ink);
+            GUI.color = Dim;
+            GUI.Label(new Rect(x + 4, y, labelWidth - 8, 23), _carrierLabel, _center);
         }
 
         private void Bar(float x, float y, string name, float percentage, Color tint, bool infinite = false)

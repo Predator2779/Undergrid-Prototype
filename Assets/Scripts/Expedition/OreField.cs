@@ -62,7 +62,7 @@ namespace Undergrid.Expedition
             _extraAsteroids = Mathf.Clamp(_world.count, 0, 800);
             if (_world.Streamed) PrepareRegions();
             if (RunArchive.WaitingForRestore) return;
-            GenerateRock(transform.position, _radius, 0);
+            GenerateRock(transform.position, _radius, 0, tunnels: true);
             if (_world.Streamed) GenerateInitialLandmarks();
             else GenerateBelt(_extraAsteroids);
             GenerateContractSample();
@@ -232,7 +232,8 @@ namespace Undergrid.Expedition
                 var location = new Vector2(x, y);
                 bool baseRoom = kind == CelestialKind.AlienBase;
                 int rings = Mathf.Max(Mathf.Abs(coord.q), Mathf.Abs(coord.r), Mathf.Abs(coord.q + coord.r));
-                if (tunnels && (!baseRoom || rings < radius - 1) && IsTunnel(location, phase, tunnelWidth, baseRoom))
+                if (tunnels && (!baseRoom || rings < radius - 1) &&
+                    (index == 0 ? IsStarterTunnel(location, tunnelWidth) : IsTunnel(location, phase, tunnelWidth, baseRoom)))
                 {
                     body.Caves.Add((coord.q, coord.r));
                     continue;
