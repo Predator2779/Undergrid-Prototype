@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Undergrid</title>
+  <style>
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #0b111c; }
+    canvas { display: block; width: 100%; height: 100%; outline: none; }
+    #loading { position: absolute; inset: 0; display: grid; place-content: center; gap: .75rem;
+      padding: 1rem; text-align: center; color: #d3e2f4; font: 1rem system-ui, sans-serif; }
+    #loading[hidden] { display: none; }
+    progress { width: min(18rem, 75vw); margin: auto; accent-color: #51bad7; }
+  </style>
+</head>
+<body>
+  <canvas id="game" tabindex="0" aria-label="Undergrid"></canvas>
+  <div id="loading" role="status">
+    <span id="status">Загрузка Undergrid…</span>
+    <progress id="progress" max="1" value="0" aria-label="Загрузка"></progress>
+  </div>
+  <script>
+    const canvas = document.querySelector('#game');
+    const loading = document.querySelector('#loading');
+    const statusText = document.querySelector('#status');
+    const progress = document.querySelector('#progress');
+
+    function showError(message) {
+      statusText.textContent = message;
+      progress.hidden = true;
+      loading.hidden = false;
+    }
+
+    canvas.addEventListener('contextmenu', event => event.preventDefault());
+
+    const loader = document.createElement('script');
+    loader.src = 'Build/{{{ LOADER_FILENAME }}}';
+    loader.onerror = () => showError('Не удалось загрузить Undergrid. Обновите страницу.');
+    loader.onload = () => {
+      createUnityInstance(canvas, {
+        dataUrl: 'Build/{{{ DATA_FILENAME }}}',
+        frameworkUrl: 'Build/{{{ FRAMEWORK_FILENAME }}}',
+        codeUrl: 'Build/{{{ CODE_FILENAME }}}',
+        streamingAssetsUrl: 'StreamingAssets',
+        companyName: '{{{ COMPANY_NAME }}}',
+        productName: '{{{ PRODUCT_NAME }}}',
+        productVersion: '{{{ PRODUCT_VERSION }}}',
+        autoSyncPersistentDataPath: true,
+        devicePixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+        showBanner: (message, type) => {
+          if (type === 'error') showError(message);
+          else console.warn(message);
+        }
+      }, value => {
+        progress.value = value;
+      }).then(() => {
+        loading.hidden = true;
+        canvas.focus();
+      }).catch(error => showError(String(error)));
+    };
+    document.body.appendChild(loader);
+  </script>
+</body>
+</html>
