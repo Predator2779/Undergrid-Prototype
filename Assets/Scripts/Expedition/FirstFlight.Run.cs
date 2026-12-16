@@ -69,6 +69,7 @@ namespace Undergrid.Expedition
                 hull = Hull,
                 mode = IsPiloting ? 0 : InsideCarrier ? 1 : InsideStation ? 3 : _climbing ? 4 : 2,
                 deckPosition = _climbing ? _ladderHeight : InsideStation ? _port.DeckX : _cabin.DeckPosition,
+                stationInteriorHeight = _port.InteriorLadderHeight,
                 shipPosition = _ship.position, shipAngle = _ship.rotation, shipVelocity = _ship.linearVelocity,
                 shipFlip = _shipSprite.flipX, minerPosition = _miner.position, minerAngle = _miner.rotation,
                 minerVelocity = _miner.linearVelocity
@@ -122,7 +123,7 @@ namespace Undergrid.Expedition
                 _cabin.RestoreDeck(saved.deckPosition);
                 SetViewZoom(_cabinZoom);
             }
-            else if (saved.mode == 3) EnterStation(saved.deckPosition);
+            else if (saved.mode == 3) EnterStation(saved.deckPosition, saved.stationInteriorHeight);
             else if (saved.mode == 4) EnterLadder(saved.deckPosition);
             else if (saved.mode == 2)
             {
@@ -138,10 +139,9 @@ namespace Undergrid.Expedition
             Physics2D.SyncTransforms();
         }
 
-        private void EnterStation(float? savedDeck = null)
+        private void EnterStation(float? savedDeck = null, float savedHeight = 0)
         {
-            if (savedDeck.HasValue) _port.Enter(savedDeck.Value);
-            else _port.Enter();
+            _port.Enter(savedDeck, savedHeight);
             _miner.gameObject.SetActive(true);
             _miner.simulated = false;
             _motor.Reset();

@@ -16,18 +16,92 @@ namespace Undergrid.Expedition
         {
             (0, 1), (1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1)
         };
-        private readonly Mesh _mesh;
-        private static readonly List<Vector3> _vertices = new();
-        private static readonly List<int> _triangles = new();
-        private static readonly List<Color32> _colors = new();
-        private static readonly List<Vector4> _shell = new();
-        private static readonly List<Vector2> _centers = new();
-        private static readonly List<Vector2> _faces = new();
+        private const float SectionSize = 12f;
+        private readonly GameObject _root;
+        private readonly Material _material;
+        private readonly MeshSection _singleSection;
+        private readonly Dictionary<Vector2Int, MeshSection> _sections = new();
+        private static readonly Dictionary<Vector2Int, MeshBuffers> SectionBuffers = new();
+        private static readonly Stack<MeshBuffers> BufferPool = new();
+        private static readonly MeshBuffers SingleBuffers = new();
+        private bool _visible = true;
+        internal bool IsSectioned => _singleSection == null;
+
+        private sealed class MeshBuffers
+        {
+            internal readonly List<Vector3> Vertices = new();
+            internal readonly List<int> Triangles = new();
+            internal readonly List<Color32> Colors = new();
+            internal readonly List<Vector4> Shell = new();
+            internal readonly List<Vector2> Centers = new();
+            internal readonly List<Vector2> Faces = new();
+
+            internal void Clear()
+            {
+                Vertices.Clear();
+                Triangles.Clear();
+                Colors.Clear();
+                Shell.Clear();
+                Centers.Clear();
+                Faces.Clear();
+            }
+        }
+
+        private sealed class MeshSection
+        {
+            private readonly GameObject _object;
+            private readonly Mesh _mesh;
+            private readonly MeshFilter _filter;
+            private readonly MeshRenderer _renderer;
+            private readonly bool _ownsObject;
+            internal bool Populated { get; set; }
+
+            internal MeshSection(GameObject root, Material material, bool separate)
+            {
+                _ownsObject = separate;
+                _object = separate ? new GameObject("Участок астероида") : root;
+                if (separate) _object.transform.SetParent(root.transform, false);
+                _mesh = new Mesh { name = "Asteroid cells" };
+                _filter = _object.AddComponent<MeshFilter>();
+                _filter.sharedMesh = _mesh;
+                _renderer = _object.AddComponent<MeshRenderer>();
+                _renderer.sharedMaterial = material;
+                _renderer.sortingOrder = 0;
+                _renderer.shadowCastingMode = ShadowCastingMode.Off;
+                _renderer.receiveShadows = false;
+            }
+
+            internal void Upload(MeshBuffers data)
+            {
+                _mesh.Clear();
+                _mesh.indexFormat = data.Vertices.Count > ushort.MaxValue ? IndexFormat.UInt32 : IndexFormat.UInt16;
+                _mesh.SetVertices(data.Vertices);
+                _mesh.SetColors(data.Colors);
+                _mesh.SetUVs(0, data.Shell);
+                _mesh.SetUVs(1, data.Centers);
+                _mesh.SetUVs(2, data.Faces);
+                _mesh.SetTriangles(data.Triangles, 0, true);
+                Populated = true;
+            }
+
+            internal void SetVisible(bool visible) => _renderer.enabled = visible && Populated;
+
+            internal void Release()
+            {
+                if (_renderer) _renderer.enabled = false;
+                if (_filter) _filter.sharedMesh = null;
+                if (_ownsObject) Object.Destroy(_object);
+                else
+                {
+                    Object.Destroy(_renderer);
+                    Object.Destroy(_filter);
+                }
+                Object.Destroy(_mesh);
+            }
+        }
         private static readonly Dictionary<Vector2Int, Vector2Int> _edges = new();
         private static readonly HashSet<RockCell> _exposed = new();
         private readonly PolygonCollider2D _collider;
-        private readonly MeshFilter _filter;
-        private readonly MeshRenderer _renderer;
         private readonly List<SurfaceContour> _contours = new();
 
         private sealed class SurfaceContour
@@ -54,15 +128,12 @@ namespace Undergrid.Expedition
             }
         }
 
-        internal AsteroidGeometry(GameObject root, Material material)
+        internal AsteroidGeometry(GameObject root, Material material, bool sectioned)
         {
-            _mesh = new Mesh { name = "Asteroid cells" };
+            _root = root;
+            _material = material;
             _collider = root.AddComponent<PolygonCollider2D>();
-            _filter = root.AddComponent<MeshFilter>();
-            _filter.sharedMesh = _mesh;
-            _renderer = root.AddComponent<MeshRenderer>();
-            _renderer.sharedMaterial = material;
-            _renderer.sortingOrder = 0;
+            if (!sectioned) _singleSection = new MeshSection(root, material, false);
         }
 
         internal static RockCell Pick(Asteroid body, Vector2 local)
@@ -110,43 +181,33 @@ namespace Undergrid.Expedition
             var slots = body.Slots;
             var excavated = body.Excavated;
             HexLayout layout = body.Layout;
-            var vertices = _vertices;
-            var triangles = _triangles;
-            var colors = _colors;
-            var shell = _shell;
-            var centers = _centers;
-            var faces = _faces;
             var edges = _edges;
             var exposed = _exposed;
-            vertices.Clear();
-            triangles.Clear();
-            colors.Clear();
-            shell.Clear();
-            centers.Clear();
-            faces.Clear();
+            SingleBuffers.Clear();
             edges.Clear();
             exposed.Clear();
 
             void AddFace(Vector2Int key, Vector2 center, float diameter, Color32 tint, Vector4 data)
             {
                 bool aligned = data.z > 0.5f || (layout.Extent == 0 && diameter == layout.Scale);
-                int start = vertices.Count;
+                var buffers = BuffersAt(center);
+                int start = buffers.Vertices.Count;
                 for (int i = 0; i < Corners.Length; i++)
                 {
                     Vector2Int corner = Corners[i];
                     Vector2 face = new(corner.x * HexLayout.HalfWidth, corner.y * HexLayout.QuarterHeight);
-                    vertices.Add(aligned ? layout.Point(key + corner) : center + face * diameter);
-                    colors.Add(tint);
-                    shell.Add(data);
-                    centers.Add(center);
-                    faces.Add(face);
+                    buffers.Vertices.Add(aligned ? layout.Point(key + corner) : center + face * diameter);
+                    buffers.Colors.Add(tint);
+                    buffers.Shell.Add(data);
+                    buffers.Centers.Add(center);
+                    buffers.Faces.Add(face);
                 }
                 // Атрибуты грани линейны, поэтому центральная вершина не нужна.
                 for (int i = 1; i < Corners.Length - 1; i++)
                 {
-                    triangles.Add(start);
-                    triangles.Add(start + i);
-                    triangles.Add(start + i + 1);
+                    buffers.Triangles.Add(start);
+                    buffers.Triangles.Add(start + i);
+                    buffers.Triangles.Add(start + i + 1);
                 }
             }
 
@@ -211,16 +272,54 @@ namespace Undergrid.Expedition
                     new Vector4(0, 0, 1, 0.5f));
             }
 
-            _mesh.Clear();
-            _mesh.indexFormat = vertices.Count > ushort.MaxValue ? IndexFormat.UInt32 : IndexFormat.UInt16;
-            _mesh.SetVertices(vertices);
-            _mesh.SetColors(colors);
-            _mesh.SetUVs(0, shell);
-            _mesh.SetUVs(1, centers);
-            _mesh.SetUVs(2, faces);
-            _mesh.SetTriangles(triangles, 0, true);
+            UploadSections();
             UpdateOutlines(edges, layout);
             exposed.Clear();
+        }
+
+        private MeshBuffers BuffersAt(Vector2 position)
+        {
+            if (_singleSection != null) return SingleBuffers;
+            Vector2Int key = Vector2Int.FloorToInt(position / SectionSize);
+            if (SectionBuffers.TryGetValue(key, out var buffers)) return buffers;
+            buffers = BufferPool.Count > 0 ? BufferPool.Pop() : new MeshBuffers();
+            SectionBuffers.Add(key, buffers);
+            return buffers;
+        }
+
+        private void UploadSections()
+        {
+            if (_singleSection != null)
+            {
+                _singleSection.Upload(SingleBuffers);
+                _singleSection.SetVisible(_visible);
+                return;
+            }
+
+            // Unity отсекает рендереры отдельных участков по их границам. Физический контур остаётся общим.
+            foreach (var section in _sections.Values) section.Populated = false;
+            try
+            {
+                foreach (var item in SectionBuffers)
+                {
+                    if (!_sections.TryGetValue(item.Key, out var section))
+                    {
+                        section = new MeshSection(_root, _material, true);
+                        _sections.Add(item.Key, section);
+                    }
+                    section.Upload(item.Value);
+                }
+            }
+            finally
+            {
+                foreach (var buffers in SectionBuffers.Values)
+                {
+                    buffers.Clear();
+                    BufferPool.Push(buffers);
+                }
+                SectionBuffers.Clear();
+            }
+            SetVisible(_visible);
         }
 
         private static bool CoversBacking(RockCell cell, Vector2 center, float pitch)
@@ -284,17 +383,19 @@ namespace Undergrid.Expedition
             return Vector2.Dot(up, outward) >= 0 ? up : -up;
         }
 
-        internal void SetVisible(bool visible) => _renderer.enabled = visible;
+        internal void SetVisible(bool visible)
+        {
+            _visible = visible;
+            _singleSection?.SetVisible(visible);
+            foreach (var section in _sections.Values) section.SetVisible(visible);
+        }
 
         internal void Release()
         {
-            if (_renderer) _renderer.enabled = false;
+            _singleSection?.Release();
+            foreach (var section in _sections.Values) section.Release();
             if (_collider) _collider.enabled = false;
-            if (_filter) _filter.sharedMesh = null;
-            Object.Destroy(_renderer);
-            Object.Destroy(_filter);
             Object.Destroy(_collider);
-            Object.Destroy(_mesh);
         }
     }
 

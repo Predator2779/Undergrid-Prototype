@@ -232,10 +232,10 @@ namespace Undergrid.Expedition
                 }
                 else
                 {
-                    label = JobTracked(bit) ? "Скрыть" : "Отслеживать";
+                    label = "";
                     apply = () => ToggleJobTracking(bit);
                 }
-                entries.Add(new AssignmentRow(title, detail, label, apply));
+                entries.Add(new AssignmentRow(title, detail, label, apply, JobTracked(bit)));
             }
         }
 

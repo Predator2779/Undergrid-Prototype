@@ -20,7 +20,7 @@ namespace Undergrid.Expedition
         private readonly Rigidbody2D _miner;
         private readonly Material _material;
         private readonly LineRenderer[] _dashes = new LineRenderer[24];
-        private readonly LineRenderer[] _carrierJets = new LineRenderer[6];
+        private float _nextCarrierParticles;
         private Asteroid _aimAsteroid;
         private Tween _kickTween;
         private float _toolFlashUntil;
@@ -56,12 +56,6 @@ namespace Undergrid.Expedition
                 _dashes[i].enabled = false;
             }
 
-            for (int i = 0; i < _carrierJets.Length; i++)
-            {
-                var jet = CreateLine("Сопло перевозчика", 2);
-                jet.enabled = false;
-                _carrierJets[i] = jet;
-            }
             _vapor = CreateVapor();
         }
 
@@ -347,30 +341,32 @@ namespace Undergrid.Expedition
                 .SetEase(Ease.OutCubic).SetLink(_root.gameObject);
         }
 
-        internal void DrawCarrierJets(Transform ship, Vector2 localThrust, float turn, bool boost)
+        internal void DrawCarrierJets(Rigidbody2D carrier, Vector2 localThrust, float turn, bool boost)
         {
-            DrawJet(0, new Vector2(-1.51f, -0.13f), Vector2.left, localThrust.x / 3.2f, boost);
-            DrawJet(1, new Vector2(1.51f, -0.13f), Vector2.right, -localThrust.x / 3.2f, boost);
-            DrawJet(2, new Vector2(-0.88f, -0.49f), Vector2.down, localThrust.y / 3.2f, false);
-            DrawJet(3, new Vector2(-0.88f, 0.53f), Vector2.up, -localThrust.y / 3.2f, false);
+            if (Time.timeScale == 0 || Time.time < _nextCarrierParticles) return;
+            _nextCarrierParticles = Time.time + 0.015f;
+            Transform ship = carrier.transform;
+            DrawJet(new Vector2(-1.64f, -0.13f), Vector2.left, localThrust.x / 3.2f, boost);
+            DrawJet(new Vector2(1.63f, -0.13f), Vector2.right, -localThrust.x / 3.2f, boost);
+            DrawJet(new Vector2(-0.88f, -0.49f), Vector2.down, localThrust.y / 3.2f, false);
+            DrawJet(new Vector2(-0.88f, 0.53f), Vector2.up, -localThrust.y / 3.2f, false);
             Vector2 tangent = turn > 0 ? Vector2.down : Vector2.up;
-            DrawJet(4, new Vector2(1.17f, tangent.y * 0.34f), tangent, Mathf.Abs(turn), false);
-            DrawJet(5, new Vector2(-1.17f, -tangent.y * 0.44f), -tangent, Mathf.Abs(turn), false);
+            DrawJet(new Vector2(1.22f, tangent.y * 0.38f), tangent, Mathf.Abs(turn), false);
+            DrawJet(new Vector2(-1.52f, -tangent.y * 0.42f), -tangent, Mathf.Abs(turn), false);
 
-            void DrawJet(int index, Vector2 nozzle, Vector2 direction, float intensity, bool hot)
+            void DrawJet(Vector2 nozzle, Vector2 direction, float intensity, bool hot)
             {
-                LineRenderer line = _carrierJets[index];
-                line.enabled = intensity > 0.08f;
-                if (!line.enabled) return;
+                if (intensity <= 0.08f) return;
                 float power = Mathf.Clamp01(intensity);
-                float length = (hot ? 1.15f : 0.53f) * power * (0.9f + 0.1f * Mathf.Sin(Time.time * 62f + index));
-                line.SetPosition(0, ship.TransformPoint(nozzle));
-                line.SetPosition(1, ship.TransformPoint(nozzle + direction * length));
-                Color color = hot ? new Color(1f, 0.75f, 0.44f) : new Color(0.66f, 0.90f, 1f);
-                line.startColor = color;
-                line.endColor = new Color(color.r, color.g, color.b, 0f);
-                line.startWidth = hot ? 0.14f : 0.095f;
-                line.endWidth = 0.025f;
+                Vector2 exhaust = ship.TransformDirection(direction);
+                Vector2 origin = ship.TransformPoint(nozzle);
+                Color mist = hot ? new Color(1f, 0.73f, 0.48f, 0.78f) : new Color(0.69f, 0.89f, 1f, 0.72f);
+                float speed = Mathf.Lerp(3.4f, hot ? 8f : 5.2f, power);
+                int count = 1 + Mathf.RoundToInt(power * 2f);
+                for (int i = 0; i < count; i++)
+                    Emit(origin + exhaust * Random.Range(0.01f, 0.10f),
+                        carrier.linearVelocity + exhaust * (speed + Random.Range(-0.75f, 0.75f)) + Random.insideUnitCircle * 0.34f,
+                        mist, Random.Range(0.075f, hot ? 0.15f : 0.12f), Random.Range(0.055f, hot ? 0.15f : 0.11f));
             }
         }
 
@@ -399,9 +395,10 @@ namespace Undergrid.Expedition
             Vector2 p = body.transform.TransformPoint(nozzle);
             float amount = Mathf.Clamp01(strength / 8f);
             var mist = boost ? new Color(1f, 0.67f, 0.35f, 0.88f) : new Color(0.61f, 0.84f, 1f, 0.65f);
-            if (Random.value < amount)
+            int count = Mathf.FloorToInt(amount * 2.5f + Random.value);
+            for (int i = 0; i < count; i++)
                 Emit(p, body.GetPointVelocity(p) + exhaust * (1.3f + (boost ? 5.2f : 2.8f) * amount) + Random.insideUnitCircle * 0.36f,
-                    mist, 0.24f + 0.13f * amount, 0.073f);
+                    mist, 0.16f + 0.075f * amount, Random.Range(0.028f, 0.053f));
         }
 
         private void Emit(Vector2 position, Vector2 velocity, Color tint, float life, float size)
@@ -437,7 +434,7 @@ namespace Undergrid.Expedition
             color.color = fade;
             var renderer = obj.GetComponent<ParticleSystemRenderer>();
             renderer.sharedMaterial = _material;
-            renderer.sortingOrder = 2;
+            renderer.sortingOrder = 5;
             particles.Play();
             return particles;
         }

@@ -9,6 +9,7 @@ namespace Undergrid.Expedition
     {
         private const float CellInertia = 0.1f;
         private const float MeshUpdateInterval = 0.11f;
+        private const float LargeMeshUpdateInterval = 0.20f;
         private double _mass, _weightedX, _weightedY, _moment;
         private bool _meshDirty;
         private float _nextMeshUpdate;
@@ -162,7 +163,7 @@ namespace Undergrid.Expedition
             Geometry.Rebuild(this, _backingGap);
             SetMass();
             _meshDirty = false;
-            _nextMeshUpdate = Time.time + MeshUpdateInterval;
+            _nextMeshUpdate = Time.time + (Geometry.IsSectioned ? LargeMeshUpdateInterval : MeshUpdateInterval);
         }
 
         private int _backingGap;

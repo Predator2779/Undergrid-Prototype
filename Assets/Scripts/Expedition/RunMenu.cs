@@ -374,12 +374,35 @@ namespace Undergrid.Expedition
             row.GetComponent<LayoutElement>().preferredHeight = 57;
             var caption = MakeText(row, entry.Title + "\n" + entry.Detail, 14, TextColor, TextAnchor.MiddleLeft);
             var sizing = caption.gameObject.AddComponent<LayoutElement>();
-            sizing.minWidth = 215;
-            sizing.flexibleWidth = 2;
+            sizing.minWidth = 0;
+            sizing.preferredWidth = 0;
+            sizing.flexibleWidth = 1;
             caption.resizeTextForBestFit = true;
             caption.resizeTextMinSize = 12;
             caption.resizeTextMaxSize = 14;
-            Button(entry.Button, () => { entry.Apply?.Invoke(); Draw(); }, enabled: entry.Apply != null, parent: row);
+            if (entry.Apply == null) return;
+            var column = new GameObject("Отслеживание задания", typeof(RectTransform), typeof(LayoutElement));
+            column.transform.SetParent(row, false);
+            var layout = column.GetComponent<LayoutElement>();
+            layout.minWidth = layout.preferredWidth = 44;
+            var box = Picture(column.transform, entry.Tracked ? Accent : Muted);
+            box.rectTransform.sizeDelta = new Vector2(32, 32);
+            var toggle = box.gameObject.AddComponent<Toggle>();
+            toggle.targetGraphic = box;
+            var shortStroke = Picture(box.transform, Ink).rectTransform;
+            shortStroke.sizeDelta = new Vector2(8, 3);
+            shortStroke.anchoredPosition = new Vector2(-4, -2);
+            shortStroke.localRotation = Quaternion.Euler(0, 0, -45);
+            shortStroke.GetComponent<Image>().raycastTarget = false;
+            var longStroke = Picture(box.transform, Ink).rectTransform;
+            longStroke.sizeDelta = new Vector2(14, 3);
+            longStroke.anchoredPosition = new Vector2(3, 0);
+            longStroke.localRotation = Quaternion.Euler(0, 0, 45);
+            longStroke.GetComponent<Image>().raycastTarget = false;
+            shortStroke.gameObject.SetActive(entry.Tracked);
+            longStroke.gameObject.SetActive(entry.Tracked);
+            toggle.isOn = entry.Tracked;
+            toggle.onValueChanged.AddListener(_ => { entry.Apply(); Draw(); });
         }
 
         private InputField InputRow(string name, string value, bool decimalNumber = false)

@@ -50,7 +50,7 @@ namespace Undergrid.Expedition
                 EdgeBeacon(sample, "К-17", Amber, bounds, width, height);
             else if (_flight.CrystalBeacon is Vector2 crystal)
                 EdgeBeacon(crystal, "Кристаллоид", Ice, bounds, width, height);
-            if (_flight.InsideCarrier) DrawCarrierLabels(width, height, scale);
+            DrawInteractionLabels(width, height, scale);
             DrawPrompt(width, height);
             DrawPointer(cargo, width, height, scale);
 
@@ -129,25 +129,54 @@ namespace Undergrid.Expedition
             Text(new Rect(x + 9, y + 1, size - 15, 23), _flight.HoverLabel, Color.white, _body);
         }
 
-        private void DrawCarrierLabels(float width, float height, float scale)
+        private void DrawInteractionLabels(float width, float height, float scale)
         {
-            CarrierLabel(CarrierInterior.Spot.RearHatch, "Задний люк", width, height, scale);
-            CarrierLabel(CarrierInterior.Spot.Hold, "Трюм", width, height, scale);
-            CarrierLabel(CarrierInterior.Spot.Helm, "Кабина", width, height, scale);
-            CarrierLabel(CarrierInterior.Spot.FrontHatch, "Передний люк", width, height, scale);
-        }
+            if (_flight.InsideCarrier)
+            {
+                CarrierLabel(CarrierInterior.Spot.RearHatch, "Задний люк");
+                CarrierLabel(CarrierInterior.Spot.Hold, "Трюм");
+                CarrierLabel(CarrierInterior.Spot.Helm, "Штурвал");
+                CarrierLabel(CarrierInterior.Spot.FrontHatch, "Передний люк");
+            }
+            else if (_flight.InsideStation)
+            {
+                Marker(_flight.StationLadder, "Лестница к выходу", _flight.AtInteriorLadder);
+                Marker(_flight.StationConsole, "Продажа и контракты", _flight.CanUseStationConsole);
+            }
+            else if (!_flight.Cargo.OnBoard)
+            {
+                Marker(_flight.StationDoor, "Вход на станцию", _flight.NearStationDoor);
+                Hatch(CarrierInterior.Hatch.Front, "Передний люк");
+                Hatch(CarrierInterior.Hatch.Rear, "Задний люк");
+            }
 
-        private void CarrierLabel(CarrierInterior.Spot spot, string label, float width, float height, float scale)
-        {
-            Vector3 marker = _flight.CarrierMarker(spot);
-            _carrierLabel.text = label;
-            float labelWidth = Mathf.Clamp(_center.CalcSize(_carrierLabel).x + 18, 92, width - 24);
-            float x = Mathf.Clamp(marker.x / scale - labelWidth * 0.5f, 12, width - 12 - labelWidth);
-            float minY = x < 272 ? 192 : 106;
-            float y = Mathf.Clamp(height - marker.y / scale - 30, minY, height - 90);
-            Fill(new Rect(x, y, labelWidth, 23), Ink);
-            GUI.color = Dim;
-            GUI.Label(new Rect(x + 4, y, labelWidth - 8, 23), _carrierLabel, _center);
+            void CarrierLabel(CarrierInterior.Spot spot, string caption) =>
+                Marker(_flight.CarrierMarker(spot), caption, _flight.ActiveCarrierSpot == spot);
+
+            void Hatch(CarrierInterior.Hatch hatch, string caption)
+            {
+                Vector2 marker = _flight.CarrierHatch(hatch);
+                if ((marker - _flight.Pilot.position).sqrMagnitude <= 49f)
+                    Marker(marker, caption, _flight.ActiveHatch(hatch));
+            }
+
+            void Marker(Vector2 world, string label, bool active)
+            {
+                Vector3 marker = _flight.MarkerScreenPoint(world);
+                Vector2 point = new(marker.x / scale, height - marker.y / scale);
+                if (marker.z < 0 || point.x < 12 || point.x > width - 12 || point.y < 15 || point.y > height - 45) return;
+                _carrierLabel.text = active ? (label == "Лестница к выходу" ? "W/S · " : "F · ") + label : label;
+                float labelWidth = Mathf.Clamp(_center.CalcSize(_carrierLabel).x + 17, 90, width - 24);
+                float x = Mathf.Clamp(point.x - labelWidth * 0.5f, 12, width - 12 - labelWidth);
+                float minY = x < 250 ? 190 : 106;
+                float y = Mathf.Clamp(point.y - 36, minY, height - 90);
+                Color markerColor = active ? Mint : Ice;
+                Fill(new Rect(x, y, labelWidth, 24), Ink);
+                Fill(new Rect(x, y, 2, 24), markerColor);
+                Fill(new Rect(point.x - 2, point.y - 2, 4, 4), markerColor);
+                GUI.color = active ? Color.white : Dim;
+                GUI.Label(new Rect(x + 5, y, labelWidth - 9, 24), _carrierLabel, _center);
+            }
         }
 
         private void Bar(float x, float y, string name, float percentage, Color tint, bool infinite = false)

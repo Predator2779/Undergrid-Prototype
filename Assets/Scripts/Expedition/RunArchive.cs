@@ -102,6 +102,7 @@ namespace Undergrid.Expedition
             public float towLength;
             public int mode;
             public float deckPosition;
+            public float stationInteriorHeight;
             public float fuel;
             public float charge;
             public float oxygen;

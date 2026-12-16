@@ -81,7 +81,7 @@ namespace Undergrid.Expedition
         {
             UnpackGeology(body);
             body.Survey.LoadVisuals(body);
-            body.Geometry = new AsteroidGeometry(body.gameObject, body.Survey.Material);
+            body.Geometry = new AsteroidGeometry(body.gameObject, body.Survey.Material, body.RenderRadius > LargeBodyRadius);
             body.RebuildDetail();
         }
 

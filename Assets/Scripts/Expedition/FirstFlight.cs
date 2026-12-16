@@ -26,7 +26,18 @@ namespace Undergrid.Expedition
         internal bool MenuOpen => _runMenu.IsOpen;
         internal Vector2? RecoveryBeacon => Tow && !Tow.IsContractSample ? _port.RecoveryBay : null;
         internal bool InsideCarrier => _cabin.IsOpen;
-        internal Vector3 CarrierMarker(CarrierInterior.Spot spot) => _camera.WorldToScreenPoint(_cabin.Marker(spot));
+        internal CarrierInterior.Spot ActiveCarrierSpot => _cabin.Nearby;
+        internal Vector2 StationDoor => _port.Entrance;
+        internal Vector2 StationLadder => _port.InteriorLadder;
+        internal Vector2 StationConsole => _port.InteriorTerminal;
+        internal bool CanUseStationConsole => _port.AtConsole;
+        internal bool AtInteriorLadder => _port.AtLadder;
+        internal bool NearStationDoor => _port.NearEntrance(_miner.position);
+        internal Vector3 MarkerScreenPoint(Vector2 point) => _camera.WorldToScreenPoint(point);
+        internal Vector2 CarrierMarker(CarrierInterior.Spot spot) => _cabin.Marker(spot);
+        internal Vector2 CarrierHatch(CarrierInterior.Hatch hatch) => _cabin.Outside(hatch);
+        internal bool ActiveHatch(CarrierInterior.Hatch hatch) =>
+            _cabin.TryFindEntry(_miner.position, out var nearbyHatch) && nearbyHatch == hatch;
         private const float ChargePerSecond = 2f;
         private const float FuelPerSecond = 0.31f;
         [SerializeField, Min(1), Tooltip("Скорость разворота в градусах в секунду")]
@@ -356,7 +367,7 @@ namespace Undergrid.Expedition
             if (InsideStation)
             {
                 if (_direction.x != 0) _pose.Flip = _direction.x < 0;
-                _port.Walk(_direction.x, seconds);
+                _port.Walk(_direction, seconds);
                 PlaceMiner(_port.DeckPosition, 0);
                 return;
             }
@@ -494,7 +505,7 @@ namespace Undergrid.Expedition
             _cable.Draw();
             if (!_running) return;
             _cabin.Draw();
-            _effects.DrawCarrierJets(_ship.transform, _carrierThrust, _shipTurnRate / _turnSpeed, _boost);
+            _effects.DrawCarrierJets(_ship, _carrierThrust, _shipTurnRate / _turnSpeed, _boost);
             if (MenuOpen)
             {
                 _sky.Follow(_camera);
@@ -528,8 +539,9 @@ namespace Undergrid.Expedition
             {
                 if (_climbing) return "W/S · По лестнице     F · Отпустить поручни";
                 if (InsideStation)
-                    return _port.AtDoor ? "F · Выйти на платформу" :
-                        _port.AtConsole ? "F · Торговый терминал" : "A/D · Идти по станции";
+                    return _port.AtDoor ? "S · Спуститься по лестнице     F · Выйти" :
+                        _port.OnInteriorLadder ? "W/S · Подняться или спуститься" :
+                        _port.AtConsole ? "F · Торговый терминал" : _port.AtLadder ? "W · Подняться к двери" : "A/D · Идти по станции";
                 if (InsideCarrier)
                     return _cabin.Nearby switch
                     {

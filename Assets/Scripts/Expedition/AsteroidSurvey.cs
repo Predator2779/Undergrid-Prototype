@@ -12,6 +12,7 @@ namespace Undergrid.Expedition
         private const float GrowTime = 0.36f;
         private const float FadeTime = 1.1f;
         private static readonly int Excavation = Shader.PropertyToID("_Excavation");
+        private static readonly int HasExcavation = Shader.PropertyToID("_HasExcavation");
         private static readonly int Tool = Shader.PropertyToID("_Tool");
         private static readonly int Scan = Shader.PropertyToID("_Scan");
         private Texture2D _mask;
@@ -42,6 +43,7 @@ namespace Undergrid.Expedition
             if (Material) return;
             Material = new Material(_shader);
             Material.SetFloat("_ExcavationExtent", Extent);
+            Material.SetFloat(HasExcavation, 0f);
             Material.SetColor("_ShellTint", Tint);
             foreach (var key in body.Excavated) MarkExcavation(body.Layout.Center(key));
             ApplyExcavation();
@@ -58,6 +60,7 @@ namespace Undergrid.Expedition
             _mask.SetPixels32(new Color32[_resolution * _resolution]);
             _mask.Apply(false);
             Material.SetTexture(Excavation, _mask);
+            Material.SetFloat(HasExcavation, 1f);
         }
 
         internal void MarkExcavation(Vector2 center)

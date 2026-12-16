@@ -7,13 +7,15 @@ namespace Undergrid.Expedition
     {
         internal readonly string Title, Detail, Button;
         internal readonly Action Apply;
+        internal readonly bool Tracked;
 
-        internal AssignmentRow(string title, string detail, string button, Action apply)
+        internal AssignmentRow(string title, string detail, string button, Action apply, bool tracked)
         {
             Title = title;
             Detail = detail;
             Button = button;
             Apply = apply;
+            Tracked = tracked;
         }
     }
 }

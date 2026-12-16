@@ -17,6 +17,9 @@ namespace Undergrid.Expedition
         private const float SurfaceY = -1.28f;
         private const float TerminalX = -4.4f;
         private const float DeckY = -3.2f;
+        private const float BootsY = 0.29f;
+        private const float LadderSpeed = 2.2f;
+        private const float LadderTravel = SurfaceY + 0.30f - (DeckY + BootsY);
         private const float ExitX = -4.4f;
         private const float ConsoleX = -0.75f;
         private const float AntennaX = -5.62f;
@@ -28,13 +31,19 @@ namespace Undergrid.Expedition
         private readonly Transform _rooms;
         private readonly Transform _facade;
         private float _deckX;
+        private float _ladderTravel;
         internal bool Inside => _rooms.gameObject.activeSelf;
         internal float DeckX => _deckX;
+        internal float InteriorLadderHeight => _ladderTravel;
+        internal bool OnInteriorLadder => _ladderTravel > 0;
+        internal bool AtLadder => OnInteriorLadder || Mathf.Abs(_deckX - ExitX) < 0.52f;
+        internal Vector2 InteriorLadder => _root.TransformPoint(new Vector2(ExitX, DeckY + 1.0f));
+        internal Vector2 InteriorTerminal => _root.TransformPoint(new Vector2(ConsoleX, DeckY + 0.55f));
         internal Vector2 Entrance => _root.TransformPoint(new Vector2(TerminalX, SurfaceY + 0.30f));
         internal Vector2 RecoveryBay => _root.TransformPoint(new Vector2(BayX, BayY));
-        internal Vector2 DeckPosition => _root.TransformPoint(new Vector2(_deckX, DeckY + 0.29f));
-        internal bool AtDoor => Mathf.Abs(_deckX - ExitX) < 0.52f;
-        internal bool AtConsole => Mathf.Abs(_deckX - ConsoleX) < 0.50f;
+        internal Vector2 DeckPosition => _root.TransformPoint(new Vector2(_deckX, DeckY + BootsY + _ladderTravel));
+        internal bool AtDoor => _ladderTravel >= LadderTravel;
+        internal bool AtConsole => !OnInteriorLadder && Mathf.Abs(_deckX - ConsoleX) < 0.50f;
         internal Rigidbody2D Support { get; }
         internal bool IsOpen
         {
@@ -129,14 +138,24 @@ namespace Undergrid.Expedition
 
         internal bool NearEntrance(Vector2 point) => Vector2.Distance(point, Entrance) < 0.96f;
 
-        internal void Enter(float x = ExitX)
+        internal void Enter(float? savedDeck = null, float savedHeight = 0)
         {
-            _deckX = Mathf.Clamp(x, -4.65f, 4.65f);
+            _ladderTravel = savedDeck.HasValue ? Mathf.Clamp(savedHeight, 0, LadderTravel) : LadderTravel;
+            _deckX = OnInteriorLadder ? ExitX : Mathf.Clamp(savedDeck ?? ExitX, -4.65f, 4.65f);
             _facade.gameObject.SetActive(false);
             _rooms.gameObject.SetActive(true);
         }
 
-        internal void Walk(float axis, float seconds) => _deckX = Mathf.Clamp(_deckX + axis * seconds * 2.7f, -4.65f, 4.65f);
+        internal void Walk(Vector2 direction, float seconds)
+        {
+            if (OnInteriorLadder || (AtLadder && direction.y > 0))
+            {
+                _deckX = ExitX;
+                _ladderTravel = Mathf.Clamp(_ladderTravel + direction.y * LadderSpeed * seconds, 0, LadderTravel);
+                return;
+            }
+            _deckX = Mathf.Clamp(_deckX + direction.x * seconds * 2.7f, -4.65f, 4.65f);
+        }
 
         internal void Exit()
         {
@@ -205,10 +224,12 @@ namespace Undergrid.Expedition
                 new Vector2(0.78f, 1.29f), frame, 2, rooms);
             Renderer("Внутренний люк", new Vector2(ExitX, DeckY + 0.60f),
                 new Vector2(0.60f, 1.15f), wall, 2, rooms);
-            Renderer("Лестница к люку", new Vector2(ExitX, DeckY + 0.83f),
-                new Vector2(0.34f, 1.6f), frame, 2, rooms);
-            for (int i = 0; i < 8; i++)
-                Renderer("Ступень", new Vector2(ExitX, DeckY + 0.16f + i * 0.19f), new Vector2(0.37f, 0.032f), light, 3, rooms);
+            float ladderTop = SurfaceY + 0.18f;
+            Renderer("Шахта лестницы", new Vector2(ExitX, (DeckY + ladderTop) * 0.5f),
+                new Vector2(0.58f, ladderTop - DeckY), frame, 2, rooms);
+            for (int i = 0; i < 11; i++)
+                Renderer("Ступень", new Vector2(ExitX, Mathf.Lerp(DeckY + 0.16f, ladderTop, i / 10f)),
+                    new Vector2(0.42f, 0.040f), light, 3, rooms);
             Renderer("Торговый терминал", new Vector2(ConsoleX, DeckY + 0.32f),
                 new Vector2(0.57f, 0.64f), frame, 2, rooms);
             Renderer("Дисплей", new Vector2(ConsoleX, DeckY + 0.55f),

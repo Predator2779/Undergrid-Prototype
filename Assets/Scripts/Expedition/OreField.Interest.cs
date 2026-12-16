@@ -9,10 +9,12 @@ namespace Undergrid.Expedition
         private const float ImmediateRange = 13f;
         private const float ViewMargin = 6f;
         private const float DetailKeepSeconds = 2.5f;
+        private const float LargeDetailKeepSeconds = 9f;
+        private const float LargeBodyRadius = 22f;
         private const int MeshBuildsPerRefresh = 3;
         private Vector2 _viewCenter, _viewRight, _viewUp, _viewHalfSize;
         private float _observerLead, _carrierLead;
-        private readonly List<(Asteroid rock, float distance)> _detailsNeeded = new();
+        private readonly List<(Asteroid rock, float distance, bool immediate)> _detailsNeeded = new();
 
         internal void ObserveViewport(Camera view, Vector2 velocity, Vector2 carrierVelocity)
         {
@@ -46,7 +48,8 @@ namespace Undergrid.Expedition
                 if (!near)
                 {
                     body.SetFieldActive(false);
-                    if (now - body.DormantSince > DetailKeepSeconds)
+                    float keep = radius > LargeBodyRadius ? LargeDetailKeepSeconds : DetailKeepSeconds;
+                    if (now - body.DormantSince > keep)
                     {
                         if (body.Geometry != null) body.ReleaseDetail();
                         if (packed < 4 && body.PackedGeology == null && !body.IsContractSample)
@@ -60,22 +63,27 @@ namespace Undergrid.Expedition
 
                 bool immediate = observerDistance < Square(radius + ImmediateRange + _observerLead) ||
                     carrierDistance < Square(radius + ImmediateRange + _carrierLead);
-                if (body.Geometry == null && !immediate)
+                if (body.Geometry == null && (!immediate || radius > LargeBodyRadius))
                 {
                     body.SetFieldActive(false);
-                    _detailsNeeded.Add((body, Mathf.Min(observerDistance, carrierDistance)));
+                    _detailsNeeded.Add((body, Mathf.Min(observerDistance, carrierDistance), immediate));
                     continue;
                 }
 
                 Activate(body, center, now, !useViewport || inView);
             }
 
-            _detailsNeeded.Sort((left, right) => left.distance.CompareTo(right.distance));
+            _detailsNeeded.Sort((left, right) => left.immediate != right.immediate
+                ? (left.immediate ? -1 : 1)
+                : left.distance.CompareTo(right.distance));
             for (int i = 0; i < Mathf.Min(MeshBuildsPerRefresh, _detailsNeeded.Count); i++)
             {
                 Asteroid body = _detailsNeeded[i].rock;
+                bool large = body.RenderRadius > LargeBodyRadius;
+                if (large && i != 0) break;
                 Vector2 center = PositionOf(body, now);
                 Activate(body, center, now, !useViewport || InViewport(center, body.RenderRadius, viewportMargin));
+                if (large) break;
             }
         }
 
