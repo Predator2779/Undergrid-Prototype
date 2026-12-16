@@ -12,20 +12,43 @@ Shader "Undergrid/Sector Sky"
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
+            #pragma target 3.5
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
-            float4 _SectorPhase;
             float _SkyTime;
 
-            struct Attributes { float3 position : POSITION; };
-            struct Varyings { float4 position : SV_POSITION; float2 sky : TEXCOORD0; };
+            struct Attributes
+            {
+                float3 position : POSITION;
+                float4 broadFog : TEXCOORD0;
+                float4 fineFog : TEXCOORD1;
+                float4 colorFog : TEXCOORD2;
+                float3 horizontal : TEXCOORD3;
+                float3 vertical : TEXCOORD4;
+            };
+
+            struct Varyings
+            {
+                float4 position : SV_POSITION;
+                float2 stars : TEXCOORD0;
+                nointerpolation float4 broadFog : TEXCOORD1;
+                nointerpolation float4 fineFog : TEXCOORD2;
+                nointerpolation float4 colorFog : TEXCOORD3;
+                float3 horizontal : TEXCOORD4;
+                float3 vertical : TEXCOORD5;
+            };
 
             Varyings Vert(Attributes input)
             {
                 Varyings output;
-                float3 world = TransformObjectToWorld(input.position);
-                output.position = TransformWorldToHClip(world);
-                output.sky = world.xy - _WorldSpaceCameraPos.xy * 0.79 + _SectorPhase.xy;
+                output.position = TransformObjectToHClip(input.position);
+                // Вершины заданы в координатах тумана. У звёзд своя скорость дрейфа.
+                output.stars = input.position.xy + _SkyTime * float2(-0.81, 0.333);
+                output.broadFog = input.broadFog;
+                output.fineFog = input.fineFog;
+                output.colorFog = input.colorFog;
+                output.horizontal = input.horizontal;
+                output.vertical = input.vertical;
                 return output;
             }
 
@@ -34,15 +57,6 @@ Shader "Undergrid/Sector Sky"
                 float3 p = frac(coord.xyx * 0.1031);
                 p += dot(p, p.yzx + 33.33);
                 return frac((p.x + p.y) * p.z);
-            }
-
-            float Noise(float2 coord)
-            {
-                float2 cell = floor(coord);
-                float2 t = frac(coord);
-                t = t * t * (3 - 2 * t);
-                return lerp(lerp(Hash(cell), Hash(cell + float2(1, 0)), t.x),
-                    lerp(Hash(cell + float2(0, 1)), Hash(cell + 1), t.x), t.y);
             }
 
             half Stars(float2 coord, float density, float size)
@@ -57,16 +71,24 @@ Shader "Undergrid/Sector Sky"
                 return visible * step(density, seed) * (0.25 + 0.75 * seed) * flicker;
             }
 
+            float Fog(float4 nodes, float x, float y)
+            {
+                return lerp(lerp(nodes.x, nodes.y, x), lerp(nodes.z, nodes.w, x), y);
+            }
+
             half4 Frag(Varyings input) : SV_Target
             {
-                float2 p = input.sky;
-                float2 mist = p + _SkyTime * float2(0.62, -0.26);
-                p += _SkyTime * float2(-0.19, 0.073);
-                half cloud = smoothstep(0.23, 0.80, Noise(mist * 0.011) * 0.76 + Noise(mist * 0.029) * 0.24);
+                float3 x = saturate(input.horizontal);
+                float3 y = saturate(input.vertical);
+                x = x * x * (3 - 2 * x);
+                y = y * y * (3 - 2 * y);
+                half cloud = smoothstep(0.23, 0.80, Fog(input.broadFog, x.x, y.x) * 0.76
+                    + Fog(input.fineFog, x.y, y.y) * 0.24);
                 half3 dusk = half3(0.0040, 0.0085, 0.020);
-                half3 nebula = lerp(half3(0.037, 0.073, 0.135), half3(0.081, 0.043, 0.119), Noise(mist * 0.018)) * cloud;
-                half faint = Stars(p * 0.75, 0.60, 0.021);
-                half bright = Stars(p * 0.29 + float2(37.2, 19.8), 0.57, 0.018);
+                half3 nebula = lerp(half3(0.037, 0.073, 0.135), half3(0.081, 0.043, 0.119),
+                    Fog(input.colorFog, x.z, y.z)) * cloud;
+                half faint = Stars(input.stars * 0.75, 0.60, 0.021);
+                half bright = Stars(input.stars * 0.29 + float2(37.2, 19.8), 0.57, 0.018);
                 return half4(dusk + nebula + faint * half3(0.22, 0.35, 0.59) + bright * half3(0.58, 0.72, 0.93), 1);
             }
             ENDHLSL
