@@ -24,6 +24,11 @@ namespace Undergrid.Expedition
         [Serializable]
         internal sealed class WorldOptions
         {
+            internal const int DefaultOreVariety = 75;
+            internal const int DefaultOreFill = 32;
+            internal const float DefaultDriftSpeed = 0.13f;
+            internal const float DefaultSpinSpeed = 1.4f;
+
             public int seed = 913;
             public float radius = 640;
             public int count = 380;
@@ -31,6 +36,44 @@ namespace Undergrid.Expedition
             public int tunnelPercent = 38;
             public int beltPercent = 55;
             public int nearbyCount = 18;
+            public int generationVersion;
+            public float averageDiameter = 5f;
+            public int sizeSpread = 70;
+            public float density = 8f;
+            public int clusterFrequency = 45;
+            public int clusterDensity = 260;
+            public int oreVariety = DefaultOreVariety;
+            public int oreFill = DefaultOreFill;
+            public int fastBodies = 32;
+            public float fastSpeed = 5f;
+            public float driftSpeed = DefaultDriftSpeed;
+            public float spinSpeed = DefaultSpinSpeed;
+
+            internal static WorldOptions Defaults() => new() { generationVersion = 1, debrisPercent = 40 };
+            internal bool Streamed => generationVersion == 1;
+
+            internal WorldOptions Normalized()
+            {
+                var result = (WorldOptions)MemberwiseClone();
+                result.radius = Bound(radius, 640f, 240f, Streamed ? 8192f : 1280f);
+                result.averageDiameter = Bound(averageDiameter, 5f, 1f, 24f);
+                result.sizeSpread = Mathf.Clamp(sizeSpread, 0, 100);
+                result.density = Bound(density, 8f, 0f, 48f);
+                result.clusterFrequency = Mathf.Clamp(clusterFrequency, 0, 100);
+                result.clusterDensity = Mathf.Clamp(clusterDensity, 0, 500);
+                result.oreVariety = Mathf.Clamp(oreVariety, 0, 100);
+                result.oreFill = Mathf.Clamp(oreFill, 0, 100);
+                result.debrisPercent = Mathf.Clamp(debrisPercent, 0, 100);
+                result.tunnelPercent = Mathf.Clamp(tunnelPercent, 0, 100);
+                result.fastBodies = Mathf.Clamp(fastBodies, 0, 100);
+                result.fastSpeed = Bound(fastSpeed, 5f, 0f, 18f);
+                result.driftSpeed = Bound(driftSpeed, DefaultDriftSpeed, 0f, 3f);
+                result.spinSpeed = Bound(spinSpeed, DefaultSpinSpeed, 0f, 18f);
+                return result;
+            }
+
+            private static float Bound(float value, float fallback, float min, float max) =>
+                float.IsNaN(value) || float.IsInfinity(value) ? fallback : Mathf.Clamp(value, min, max);
         }
 
         [Serializable]
@@ -39,6 +82,7 @@ namespace Undergrid.Expedition
             public int version = Version;
             public WorldOptions options;
             public List<Body> bodies;
+            public int[] exploredTiles;
             public List<Stack> stacks;
             public List<Drop> drops;
             public int credits;
@@ -98,7 +142,7 @@ namespace Undergrid.Expedition
         internal static void Start(WorldOptions options, Snapshot snapshot = null)
         {
             if (_launching) return;
-            Options = options;
+            Options = options.Normalized();
             _pending = snapshot;
             _launching = true;
             Time.timeScale = 1;

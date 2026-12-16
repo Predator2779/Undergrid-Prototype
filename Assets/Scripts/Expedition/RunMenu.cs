@@ -1,4 +1,6 @@
 using System;
+using System.Globalization;
+using System.IO;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -21,7 +23,9 @@ namespace Undergrid.Expedition
         private readonly Font _font;
         private readonly Func<bool> _save;
         private readonly bool _titleScene;
-        private RunArchive.WorldOptions _draft = new();
+        private enum WorldPage { Map, Minerals, Motion, Structures }
+        private WorldPage _worldPage;
+        private RunArchive.WorldOptions _draft = RunArchive.WorldOptions.Defaults();
         private GameObject _entries;
         private Page _page;
         private Page _previous;
@@ -113,6 +117,7 @@ namespace Undergrid.Expedition
         private void Open(Page page)
         {
             _page = page;
+            if (_titleScene) _panel.sizeDelta = new Vector2(510, page == Page.World ? 546 : 526);
             _confirmRestart = false;
             _pendingWorld = null;
             _message = null;
@@ -143,7 +148,7 @@ namespace Undergrid.Expedition
             entries.offsetMin = new Vector2(35, 29);
             entries.offsetMax = new Vector2(-35, -28);
             var layout = entries.GetComponent<VerticalLayoutGroup>();
-            layout.spacing = 8;
+            layout.spacing = _page == Page.World ? 5 : 8;
             layout.childControlWidth = true;
             layout.childControlHeight = true;
             layout.childForceExpandHeight = false;
@@ -174,14 +179,13 @@ namespace Undergrid.Expedition
                         if (RunArchive.TryRead(out var save)) Launch(save.options, save);
                         else { _message = "Сохранённый рейс недоступен"; Draw(); }
                     }, RunArchive.HasSave, true);
-                    Button("Начать стандартный рейс", () => StartWorld(new RunArchive.WorldOptions()));
+                    Button("Начать стандартный рейс", () => StartWorld(RunArchive.WorldOptions.Defaults()));
                     Button("Создать мир", () => Open(Page.World));
                     Button("Громкость", () => Audio(Page.Title));
                     break;
                 case Page.World:
                     Label("Новый сектор", 24, TextColor, 34);
                     WorldFields();
-                    Button("Назад", () => Open(Page.Title));
                     break;
                 case Page.Pause:
                     Label("Рейс приостановлен", 23, TextColor, 34);
@@ -190,7 +194,7 @@ namespace Undergrid.Expedition
                     Button("Сохранить рейс", () => { _message = _save() ? "Рейс сохранён" : "Сохранение недоступно"; Draw(); });
                     Button(_confirmRestart ? "Подтвердить перезапуск" : "Начать рейс заново", () =>
                     {
-                        if (_confirmRestart) RunArchive.Start(RunArchive.Options ?? new RunArchive.WorldOptions());
+                        if (_confirmRestart) RunArchive.Start(RunArchive.Options ?? RunArchive.WorldOptions.Defaults());
                         else { _confirmRestart = true; _message = "Текущий рейс будет сброшен"; Draw(); }
                     });
                     Button("Сохранить и выйти в меню", () =>
@@ -249,31 +253,107 @@ namespace Undergrid.Expedition
 
         private void WorldFields()
         {
-            var seed = InputRow("Seed сектора", _draft.seed.ToString());
-            var radius = InputRow("Полуширина сектора, м  ·  240–1280", _draft.radius.ToString("0"));
-            var count = InputRow("Число тел (цель)  ·  80–800", _draft.count.ToString());
-            var debris = InputRow("Мелкие обломки, %", _draft.debrisPercent.ToString());
-            var tunnels = InputRow("Тела с тоннелями, %", _draft.tunnelPercent.ToString());
-            var belt = InputRow("Скопление в поясе, %", _draft.beltPercent.ToString());
-            var near = InputRow("Тел вблизи станции  ·  5–36", _draft.nearbyCount.ToString());
-            Button("Сгенерировать", () =>
+            var tabs = Row();
+            WorldTab(tabs, WorldPage.Map, "Карта");
+            WorldTab(tabs, WorldPage.Minerals, "Руда");
+            WorldTab(tabs, WorldPage.Motion, "Движение");
+            WorldTab(tabs, WorldPage.Structures, "Типы");
+
+            switch (_worldPage)
             {
-                _draft = new RunArchive.WorldOptions
-                {
-                    seed = ReadNumber(seed, 913, int.MinValue, int.MaxValue),
-                    radius = ReadNumber(radius, 640, 240, 1280),
-                    count = ReadNumber(count, 380, 80, 800),
-                    debrisPercent = ReadNumber(debris, 62, 0, 90),
-                    tunnelPercent = ReadNumber(tunnels, 38, 0, 100),
-                    beltPercent = ReadNumber(belt, 55, 0, 100),
-                    nearbyCount = ReadNumber(near, 18, 5, 36)
-                };
-                StartWorld(_draft);
-            }, accent: true);
+                case WorldPage.Map:
+                    WorldInteger("Seed сектора", _draft.seed, value => _draft.seed = value);
+                    WorldNumber("Ширина карты, м  (480–16 384)", 2f * _draft.radius, value => _draft.radius = value * 0.5f);
+                    WorldNumber("Средний диаметр астероида, м  (1–24)", _draft.averageDiameter, value => _draft.averageDiameter = value);
+                    WorldInteger("Разброс от среднего, %  (0–100)", _draft.sizeSpread, value => _draft.sizeSpread = value);
+                    WorldNumber("Тел на 100 × 100 м  (0–48)", _draft.density, value => _draft.density = value);
+                    WorldInteger("Участки со скоплениями, %", _draft.clusterFrequency, value => _draft.clusterFrequency = value);
+                    WorldInteger("Плотность скоплений сверх обычной, %  (0–500)", _draft.clusterDensity,
+                        value => _draft.clusterDensity = value);
+                    break;
+                case WorldPage.Minerals:
+                    WorldInteger("Разнообразие руды, %", _draft.oreVariety, value => _draft.oreVariety = value);
+                    WorldInteger("Заполненность рудами, %", _draft.oreFill, value => _draft.oreFill = value);
+                    Label("0% руды даёт только камень. При 100% все блоки состоят из доступных руд. "
+                        + "К-17 имеет фиксированный состав.", 15, TextColor, 51);
+                    break;
+                case WorldPage.Structures:
+                    WorldInteger("Мелкие обломки, %", _draft.debrisPercent, value => _draft.debrisPercent = value);
+                    WorldInteger("Подходящие астероиды с тоннелями, %", _draft.tunnelPercent, value => _draft.tunnelPercent = value);
+                    break;
+                case WorldPage.Motion:
+                    WorldInteger("Быстрые среди малых и средних тел, %", _draft.fastBodies, value => _draft.fastBodies = value);
+                    WorldNumber("Скорость быстрых тел до, м/с  (0–18)", _draft.fastSpeed, value => _draft.fastSpeed = value);
+                    WorldNumber("Медленный дрейф до, м/с  (0–3)", _draft.driftSpeed, value => _draft.driftSpeed = value);
+                    WorldNumber("Вращение до, град/с  (0–18)", _draft.spinSpeed, value => _draft.spinSpeed = value);
+                    Label("Для каждого тела выбираются направление и скорость в пределах заданных значений.", 15, TextColor, 35);
+                    break;
+            }
+
+            var files = Row();
+            Button("Сохранить JSON", () => PresetOperation(false), parent: files, fontSize: 15);
+            Button("Загрузить JSON", () => PresetOperation(true), parent: files, fontSize: 15);
+            Button("Скопировать путь", () =>
+            {
+                GUIUtility.systemCopyBuffer = WorldSettingsFile.PathName;
+                _message = "Путь к файлу скопирован";
+                Draw();
+            }, parent: files, fontSize: 15);
+
+            var launch = Row();
+            Button("Сгенерировать", () => StartWorld(_draft.Normalized()), accent: true, parent: launch);
+            Button("Назад", () => Open(Page.Title), parent: launch);
         }
 
-        private static int ReadNumber(InputField field, int fallback, int min, int max) =>
-            int.TryParse(field.text, out int value) ? Mathf.Clamp(value, min, max) : fallback;
+        private void WorldTab(Transform row, WorldPage page, string title)
+        {
+            Button(title, () =>
+            {
+                _worldPage = page;
+                _message = null;
+                _draft = _draft.Normalized();
+                Draw();
+            }, accent: _worldPage == page, parent: row);
+        }
+
+        private void WorldInteger(string caption, int initial, Action<int> changed)
+        {
+            InputRow(caption, initial.ToString(CultureInfo.InvariantCulture)).onValueChanged.AddListener(value =>
+            {
+                if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int result))
+                    changed(result);
+            });
+        }
+
+        private void WorldNumber(string caption, float initial, Action<float> changed)
+        {
+            InputRow(caption, initial.ToString("0.##", CultureInfo.InvariantCulture), decimalNumber: true)
+                .onValueChanged.AddListener(value =>
+                {
+                    if (float.TryParse(value.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out float result))
+                        changed(result);
+                });
+        }
+
+        private void PresetOperation(bool load)
+        {
+            try
+            {
+                if (load) _draft = WorldSettingsFile.Load();
+                else
+                {
+                    _draft = _draft.Normalized();
+                    WorldSettingsFile.Save(_draft);
+                }
+                _message = load ? "Настройки загружены из JSON" : "Настройки записаны в JSON";
+            }
+            catch (Exception exception) when (exception is IOException or InvalidDataException or ArgumentException or UnauthorizedAccessException)
+            {
+                _message = load ? "Не удалось загрузить файл настроек" : "Не удалось сохранить файл настроек";
+                Debug.LogWarning($"{_message}: {exception.Message}");
+            }
+            Draw();
+        }
 
         private void StartWorld(RunArchive.WorldOptions options)
         {
@@ -317,7 +397,7 @@ namespace Undergrid.Expedition
             Button(entry.Button, () => { entry.Apply?.Invoke(); Draw(); }, enabled: entry.Apply != null, parent: row);
         }
 
-        private InputField InputRow(string name, string value)
+        private InputField InputRow(string name, string value, bool decimalNumber = false)
         {
             var row = Row();
             var caption = MakeText(row, name, 16, TextColor, TextAnchor.MiddleLeft);
@@ -328,7 +408,7 @@ namespace Undergrid.Expedition
             var label = MakeText(background.transform, string.Empty, 18, TextColor, TextAnchor.MiddleCenter);
             Fit(label.rectTransform);
             box.textComponent = label;
-            box.contentType = InputField.ContentType.IntegerNumber;
+            box.contentType = decimalNumber ? InputField.ContentType.DecimalNumber : InputField.ContentType.IntegerNumber;
             box.characterLimit = 11;
             box.text = value;
             return box;
@@ -353,7 +433,7 @@ namespace Undergrid.Expedition
             label.gameObject.AddComponent<LayoutElement>().preferredHeight = height;
         }
 
-        private void Button(string caption, Action clicked, bool enabled = true, bool accent = false, Transform parent = null)
+        private void Button(string caption, Action clicked, bool enabled = true, bool accent = false, Transform parent = null, int fontSize = 18)
         {
             var graphic = Picture(parent ? parent : _entries.transform, accent ? Accent : Muted);
             var button = graphic.gameObject.AddComponent<Button>();
@@ -367,7 +447,7 @@ namespace Undergrid.Expedition
             var layout = graphic.gameObject.AddComponent<LayoutElement>();
             layout.preferredHeight = 41;
             if (parent) layout.flexibleWidth = 1;
-            Text label = MakeText(graphic.transform, caption, 18, accent ? Ink : TextColor, TextAnchor.MiddleCenter);
+            Text label = MakeText(graphic.transform, caption, fontSize, accent ? Ink : TextColor, TextAnchor.MiddleCenter);
             Fit(label.rectTransform);
         }
 

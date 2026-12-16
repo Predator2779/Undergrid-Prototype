@@ -56,15 +56,15 @@ namespace Undergrid.Expedition
 
         private void Awake()
         {
-            if (RunArchive.Options != null)
-            {
-                _seed = RunArchive.Options.seed;
-                _sectorRadius = Mathf.Clamp(RunArchive.Options.radius, 240, 1280);
-                _extraAsteroids = Mathf.Clamp(RunArchive.Options.count, 0, 800);
-            }
+            _world = (RunArchive.Options ?? RunArchive.WorldOptions.Defaults()).Normalized();
+            _seed = _world.seed;
+            _sectorRadius = _world.radius;
+            _extraAsteroids = Mathf.Clamp(_world.count, 0, 800);
+            if (_world.Streamed) PrepareRegions();
             if (RunArchive.WaitingForRestore) return;
             GenerateRock(transform.position, _radius, 0);
-            GenerateBelt(_extraAsteroids);
+            if (_world.Streamed) GenerateLandmarks();
+            else GenerateBelt(_extraAsteroids);
             GenerateContractSample();
             SetSimulationOrigin(Vector2.zero, Vector2.zero);
         }
@@ -73,14 +73,19 @@ namespace Undergrid.Expedition
         {
             _observer = observer;
             _carrier = carrier;
+            if (_world.Streamed) PopulateNearbyRegions(observer, carrier);
+            float elapsed = Mathf.Max(0, Time.time - _lastOriginUpdate);
+            _lastOriginUpdate = Time.time;
             _simulation.Clear();
             foreach (Asteroid body in _bodies)
             {
+                if (_world.Streamed && !body.gameObject.activeSelf && elapsed > 0)
+                    AdvanceDistantBody(body, elapsed, observer);
                 float range = body.Radius + 92;
                 Vector2 center = body.Body.position;
                 bool nearby = (center - _observer).sqrMagnitude < range * range ||
                     (center - _carrier).sqrMagnitude < range * range;
-                if (body.gameObject.activeSelf != nearby) body.gameObject.SetActive(nearby);
+                body.SetFieldActive(nearby);
                 if (!nearby) continue;
                 if (body.Geometry == null) BuildGeometry(body);
                 _simulation.Add(body);
@@ -127,8 +132,8 @@ namespace Undergrid.Expedition
                 }
                 result.Add(new RunArchive.Body
                 {
-                    position = rock.Body.position, velocity = rock.Body.linearVelocity, rotation = rock.Body.rotation,
-                    spin = rock.Body.angularVelocity, scale = rock.CellScale, profile = rock.Profile,
+                    position = rock.Body.position, velocity = rock.DriftVelocity, rotation = rock.Body.rotation,
+                    spin = rock.DriftSpin, scale = rock.CellScale, profile = rock.Profile,
                     extent = rock.Layout.Extent, angle = rock.Layout.Angle, variation = rock.Layout.Variation, layoutSeed = rock.Layout.Seed, surveyExtent = rock.Survey.Extent,
                     kind = (int)rock.Kind, debris = rock.IsDebris, tunnels = rock.HasTunnels,
                     caves = CaptureCaves(rock),
@@ -221,6 +226,11 @@ namespace Undergrid.Expedition
             sample.Recalculate(this);
             sample.Body.linearVelocity = new Vector2(0.028f, 0.012f);
             sample.Body.angularVelocity = 0.55f;
+            if (_world.Streamed)
+            {
+                sample.Body.linearVelocity *= _world.driftSpeed / RunArchive.WorldOptions.DefaultDriftSpeed;
+                sample.Body.angularVelocity *= _world.spinSpeed / RunArchive.WorldOptions.DefaultSpinSpeed;
+            }
             ContractSample = sample;
         }
 
@@ -287,6 +297,11 @@ namespace Undergrid.Expedition
             foreach (var key in groups[i])
                 terrain.Remove(key);
 
+            // При стандартных значениях сохраняем проверенную жилу первого рейса.
+            if (_world.Streamed && (index != 0 || _world.oreFill != RunArchive.WorldOptions.DefaultOreFill ||
+                _world.oreVariety != RunArchive.WorldOptions.DefaultOreVariety))
+                DistributeOre(terrain, kind, profile, offset, radius);
+
             if (packed) PackHexes(body, terrain, radius, random, kind == CelestialKind.Crystalloid);
             else
                 foreach (var tile in terrain)
@@ -295,6 +310,7 @@ namespace Undergrid.Expedition
             body.Recalculate(this);
             body.Body.linearVelocity = Quaternion.Euler(0, 0, index * 60) * _drift;
             body.Body.angularVelocity = _spin * (index % 2 == 0 ? 1 : -1);
+            if (_world.Streamed) ApplyDrift(body, index);
         }
 
         private void AddFracturedSpur(Dictionary<(int q, int r), (ElementDefinition material, bool fracture)> terrain,

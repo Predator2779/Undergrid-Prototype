@@ -53,7 +53,8 @@ namespace Undergrid.Expedition
             int asteroid = support && support.TryGetComponent(out Asteroid rock) ? _field.IndexOf(rock) : -1;
             return RunArchive.Write(new RunArchive.Snapshot
             {
-                options = RunArchive.Options ?? new RunArchive.WorldOptions(),
+                options = RunArchive.Options ?? RunArchive.WorldOptions.Defaults(),
+                exploredTiles = _field.CaptureRegions(),
                 bodies = _field.CaptureBodies(), drops = _effects.CaptureDrops(), stacks = stacks,
                 credits = Cargo.Credits, charge = Cargo.Charge, oxygen = _oxygen, fuel = Fuel,
                 warehouseCapacity = Cargo.WarehouseSize, upgrades = Contract.GearMask, gearLevels = Contract.CaptureLevels(),
@@ -75,6 +76,7 @@ namespace Undergrid.Expedition
 
         private void RestoreRun(RunArchive.Snapshot saved)
         {
+            _field.RestoreRegions(saved.exploredTiles);
             _field.RestoreBodies(saved.bodies, saved.version);
             int warehouse = saved.version < 7 ? Mathf.Max(0, saved.warehouseCapacity - 80) + Sortie.ExpeditionWarehouse : saved.warehouseCapacity;
             Contract.Restore(saved.reinforced, saved.completed, saved.upgrades, saved.gearLevels);

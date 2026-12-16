@@ -12,6 +12,8 @@ namespace Undergrid.Expedition
         private double _mass, _weightedX, _weightedY, _moment;
         private bool _meshDirty;
         private float _nextMeshUpdate;
+        private Vector2 _distantVelocity;
+        private float _distantSpin;
         internal readonly Dictionary<(int q, int r), RockCell> Cells = new();
         internal readonly Dictionary<(int q, int r), RockCell> Slots = new();
         internal readonly HashSet<(int q, int r)> Excavated = new();
@@ -60,6 +62,8 @@ namespace Undergrid.Expedition
         internal int Profile { get; set; }
         internal string DisplayName { get; set; }
         public Rigidbody2D Body { get; private set; }
+        internal Vector2 DriftVelocity => gameObject.activeSelf ? Body.linearVelocity : _distantVelocity;
+        internal float DriftSpin => gameObject.activeSelf ? Body.angularVelocity : _distantSpin;
         public int Value { get; private set; }
         public int OreCount { get; private set; }
         public float Radius { get; private set; }
@@ -72,6 +76,23 @@ namespace Undergrid.Expedition
             Body.linearDamping = 0;
             Body.angularDamping = 0.025f;
             Body.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
+        }
+
+        internal void SetFieldActive(bool active)
+        {
+            if (gameObject.activeSelf == active) return;
+            if (!active)
+            {
+                _distantVelocity = Body.linearVelocity;
+                _distantSpin = Body.angularVelocity;
+                gameObject.SetActive(false);
+                return;
+            }
+
+            // При выключении Rigidbody2D может потерять свою скорость. Возвращаем движение из данных поля.
+            gameObject.SetActive(true);
+            Body.linearVelocity = _distantVelocity;
+            Body.angularVelocity = _distantSpin;
         }
 
         private void LateUpdate()
