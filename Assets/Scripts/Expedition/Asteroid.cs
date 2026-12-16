@@ -145,22 +145,23 @@ namespace Undergrid.Expedition
             Survey.Release();
         }
 
-        internal void RebuildDetail()
+        internal void RebuildDetail(Vector2? localFocus)
         {
-            Geometry.Rebuild(this, _backingGap);
+            Geometry.Rebuild(this, _backingGap, localFocus);
             SetMass();
         }
 
         private void LateUpdate()
         {
             RefreshGeometry();
+            Geometry?.LoadPendingSections(this, _backingGap);
             Survey.Draw();
         }
 
         private void RefreshGeometry()
         {
             if (!_meshDirty || Geometry == null || Time.time < _nextMeshUpdate) return;
-            Geometry.Rebuild(this, _backingGap);
+            Geometry.RebuildCuts(this, _backingGap);
             SetMass();
             _meshDirty = false;
             _nextMeshUpdate = Time.time + (Geometry.IsSectioned ? LargeMeshUpdateInterval : MeshUpdateInterval);
@@ -178,6 +179,7 @@ namespace Undergrid.Expedition
             Value -= cell.Material.Value * cell.Yield;
             if (cell.Material.Value > 0) OreCount -= cell.Yield;
             SetMass();
+            Geometry?.MarkCut(this, cell, _backingGap);
             _meshDirty = true;
             RefreshGeometry();
         }

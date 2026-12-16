@@ -77,12 +77,12 @@ namespace Undergrid.Expedition
             RefreshInterest();
         }
 
-        private void BuildGeometry(Asteroid body)
+        private void BuildGeometry(Asteroid body, Vector2? localFocus = null)
         {
             UnpackGeology(body);
             body.Survey.LoadVisuals(body);
             body.Geometry = new AsteroidGeometry(body.gameObject, body.Survey.Material, body.RenderRadius > LargeBodyRadius);
-            body.RebuildDetail();
+            body.RebuildDetail(localFocus);
         }
 
         internal List<RunArchive.Body> CaptureBodies()
@@ -218,9 +218,17 @@ namespace Undergrid.Expedition
             ApplyAppearance(body);
             bool customOre = _world.Streamed && (index != 0 || _world.oreFill != RunArchive.WorldOptions.DefaultOreFill ||
                 _world.oreVariety != RunArchive.WorldOptions.DefaultOreVariety);
-            var terrain = new Dictionary<(int q, int r), (ElementDefinition material, bool fracture)>();
+            bool solidPlanetoid = kind == CelestialKind.Planetoid && !tunnels && index != 0;
+            var terrain = new Dictionary<(int q, int r), (ElementDefinition material, bool fracture)>(
+                solidPlanetoid ? 1 + 3 * radius * (radius + 1) : 0);
             foreach (var coord in HexUtils.GenerateHexagon(exactOutline ? radius : radius + radius / 4))
             {
+                if (solidPlanetoid && customOre)
+                {
+                    terrain.Add((coord.q, coord.r), (_rock, false));
+                    continue;
+                }
+
                 float x = (coord.q + coord.r * 0.5f) / radius;
                 float y = coord.r * 0.866f / radius;
                 float angle = Mathf.Atan2(y, x);
@@ -254,10 +262,14 @@ namespace Undergrid.Expedition
             if (!exactOutline && !debris && (index == 0 || random.Next(3) == 0))
                 AddFracturedSpur(terrain, radius, index == 0);
 
-            var groups = HexConnectivity.Partition(terrain.Keys);
-            for (int i = 1; i < groups.Count; i++)
-            foreach (var key in groups[i])
-                terrain.Remove(key);
+            // Сплошной гексагон уже связан по построению.
+            if (!solidPlanetoid)
+            {
+                var groups = HexConnectivity.Partition(terrain.Keys);
+                for (int i = 1; i < groups.Count; i++)
+                foreach (var key in groups[i])
+                    terrain.Remove(key);
+            }
 
             // При стандартных значениях сохраняем проверенную жилу первого рейса.
             if (customOre) DistributeOre(terrain, kind, profile, offset, radius);
@@ -463,11 +475,11 @@ namespace Undergrid.Expedition
                 }
             if (source.Slots.Count == 0) RemoveBody(source);
             else if (IsLocallyConnected(source, cell)) source.ApplyCut(cell, MassOf(cell));
-            else Split(source);
+            else Split(source, cell);
             return true;
         }
 
-        private void Split(Asteroid source)
+        private void Split(Asteroid source, RockCell removed)
         {
             Rigidbody2D parent = source.Body;
             Vector2 velocity = parent.linearVelocity;
@@ -477,6 +489,12 @@ namespace Undergrid.Expedition
             if (groups.Count == 0)
             {
                 RemoveBody(source);
+                return;
+            }
+
+            if (groups.Count == 1)
+            {
+                source.ApplyCut(removed, MassOf(removed));
                 return;
             }
 

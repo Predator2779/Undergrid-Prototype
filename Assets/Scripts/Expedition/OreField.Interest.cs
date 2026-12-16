@@ -104,7 +104,11 @@ namespace Undergrid.Expedition
                 body.transform.SetPositionAndRotation(center, Quaternion.Euler(0, 0, rotation));
             }
             body.SetFieldActive(true);
-            if (body.Geometry == null) BuildGeometry(body);
+            if (body.Geometry == null)
+            {
+                Vector2 focus = (_carrier - center).sqrMagnitude < (_observer - center).sqrMagnitude ? _carrier : _observer;
+                BuildGeometry(body, body.transform.InverseTransformPoint(focus));
+            }
             body.Geometry.SetVisible(visible);
             _simulation.Add(body);
         }

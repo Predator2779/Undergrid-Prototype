@@ -17,6 +17,7 @@ namespace Undergrid.Expedition
             (0, 1), (1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1)
         };
         private const float SectionSize = 12f;
+        private const int SectionsPerFrame = 4;
         private readonly GameObject _root;
         private readonly Material _material;
         private readonly MeshSection _singleSection;
@@ -24,6 +25,11 @@ namespace Undergrid.Expedition
         private static readonly Dictionary<Vector2Int, MeshBuffers> SectionBuffers = new();
         private static readonly Stack<MeshBuffers> BufferPool = new();
         private static readonly MeshBuffers SingleBuffers = new();
+        private readonly Dictionary<Vector2Int, Vector2Int> _cutEdges = new();
+        private readonly HashSet<Vector2Int> _dirtySections = new();
+        private readonly Queue<Vector2Int> _pendingSections = new();
+        private readonly HashSet<Vector2Int> _sectionBatch = new();
+        private bool _incrementalCuts;
         private bool _visible = true;
         internal bool IsSectioned => _singleSection == null;
 
@@ -175,7 +181,8 @@ namespace Undergrid.Expedition
             return result;
         }
 
-        internal void Rebuild(Asteroid body, int backingGap)
+        /// <summary>Готовит общий коллайдер сразу, а видимые участки планетоида загружает порциями.</summary>
+        internal void Rebuild(Asteroid body, int backingGap, Vector2? localFocus = null)
         {
             var cells = body.Cells;
             var slots = body.Slots;
@@ -186,29 +193,18 @@ namespace Undergrid.Expedition
             SingleBuffers.Clear();
             edges.Clear();
             exposed.Clear();
+            _dirtySections.Clear();
+            _pendingSections.Clear();
+            _cutEdges.Clear();
+            _incrementalCuts = IsSectioned && body.Kind == CelestialKind.Planetoid &&
+                !layout.Porous && layout.Extent == 0 && body.Caves.Count == 0;
 
-            void AddFace(Vector2Int key, Vector2 center, float diameter, Color32 tint, Vector4 data)
+            bool prepareSections = localFocus.HasValue && _incrementalCuts;
+            var sectionKeys = prepareSections ? new HashSet<Vector2Int>() : null;
+            if (sectionKeys != null)
             {
-                bool aligned = data.z > 0.5f || (layout.Extent == 0 && diameter == layout.Scale);
-                var buffers = BuffersAt(center);
-                int start = buffers.Vertices.Count;
-                for (int i = 0; i < Corners.Length; i++)
-                {
-                    Vector2Int corner = Corners[i];
-                    Vector2 face = new(corner.x * HexLayout.HalfWidth, corner.y * HexLayout.QuarterHeight);
-                    buffers.Vertices.Add(aligned ? layout.Point(key + corner) : center + face * diameter);
-                    buffers.Colors.Add(tint);
-                    buffers.Shell.Add(data);
-                    buffers.Centers.Add(center);
-                    buffers.Faces.Add(face);
-                }
-                // Атрибуты грани линейны, поэтому центральная вершина не нужна.
-                for (int i = 1; i < Corners.Length - 1; i++)
-                {
-                    buffers.Triangles.Add(start);
-                    buffers.Triangles.Add(start + i);
-                    buffers.Triangles.Add(start + i + 1);
-                }
+                foreach (RockCell cell in cells.Values) sectionKeys.Add(SectionAt(cell.Center));
+                foreach (var key in excavated) sectionKeys.Add(SectionAt(layout.Center(key)));
             }
 
             foreach (var slot in slots)
@@ -220,8 +216,21 @@ namespace Undergrid.Expedition
                     var neighbor = Neighbors[i];
                     if (slots.ContainsKey((key.q + neighbor.q, key.r + neighbor.r))) continue;
                     edges.Add(center + Corners[i], center + Corners[(i + 1) % Corners.Length]);
-                    exposed.Add(slot.Value);
+                    if (!prepareSections) exposed.Add(slot.Value);
                 }
+            }
+
+            if (prepareSections)
+            {
+                foreach (var edge in edges) _cutEdges.Add(edge.Key, edge.Value);
+                UpdateOutlines(edges, layout);
+
+                var ordered = new List<Vector2Int>(sectionKeys);
+                Vector2 focus = localFocus.Value / SectionSize - Vector2.one * 0.5f;
+                ordered.Sort((first, second) =>
+                    ((Vector2)first - focus).sqrMagnitude.CompareTo(((Vector2)second - focus).sqrMagnitude));
+                foreach (Vector2Int section in ordered) _pendingSections.Enqueue(section);
+                return;
             }
 
             if (layout.Variation > 0)
@@ -230,28 +239,11 @@ namespace Undergrid.Expedition
                     if (slot.Value.ExtraSlots == null && slot.Value.Diameter >= layout.Scale * 0.99f) continue;
                     Vector2 center = layout.Center(slot.Key);
                     if (layout.Extent == 0 && CoversBacking(slot.Value, center, layout.Scale)) continue;
-                    AddFace(HexLayout.KeyCenter(slot.Key), center, layout.Scale,
-                        new Color32(0, 0, 0, 255), new Vector4(0, 0, 1, 0.5f));
+                    AddBacking(layout, slot.Key, center);
                 }
 
             foreach (RockCell cell in cells.Values)
-            {
-                var key = cell.Key;
-                bool boundary = exposed.Contains(cell);
-                bool plating = body.Kind == CelestialKind.AlienBase && cell.Material.Id == "iron" && boundary;
-                float clue = cell.Fracture || plating ? 1f :
-                    boundary && cell.Material.Value > 0 && (key.q - 3 * key.r) % 9 == 0 ? 0.38f : 0f;
-                float grain = Mathf.PerlinNoise(key.q * 0.72f + 50, key.r * 0.56f + 20);
-                Color32 tint = cell.Tint;
-                tint.a = (byte)(RecoveryContract.MineralSkill(cell.Material.Id) switch
-                {
-                    RecoveryContract.Gear.Metallurgy => 128,
-                    RecoveryContract.Gear.Crystals => 255,
-                    _ => 0
-                });
-                AddFace(HexLayout.KeyCenter(key), cell.Center, cell.Diameter, tint,
-                    new Vector4(clue, boundary ? 1 : 0, 0, grain));
-            }
+                AddSolidFace(body, cell, exposed.Contains(cell));
 
             System.Predicate<(int q, int r)> isSolid = slots.ContainsKey;
             System.Predicate<(int q, int r)> isVoid = key => excavated.Contains(key) || body.Caves.Contains(key);
@@ -259,8 +251,7 @@ namespace Undergrid.Expedition
             foreach (var key in excavated)
             {
                 if (!HexConnectivity.SupportsBacking(key, isSolid, isVoid, backingGap)) continue;
-                AddFace(HexLayout.KeyCenter(key), layout.Center(key), layout.Scale, new Color32(0, 0, 0, 255),
-                    new Vector4(0, 0, 1, 0.5f));
+                AddBacking(layout, key, layout.Center(key));
             }
 
             foreach (var key in body.Caves)
@@ -268,26 +259,175 @@ namespace Undergrid.Expedition
                 if (slots.ContainsKey(key) || excavated.Contains(key) ||
                     !HexConnectivity.SupportsBacking(key, isSolid, isVoid, backingGap * 2) &&
                     (body.IsFragment || excavated.Count > 0)) continue;
-                AddFace(HexLayout.KeyCenter(key), layout.Center(key), layout.Scale, new Color32(0, 0, 0, 255),
-                    new Vector4(0, 0, 1, 0.5f));
+                AddBacking(layout, key, layout.Center(key));
             }
 
             UploadSections();
+            if (_incrementalCuts)
+                foreach (var edge in edges) _cutEdges.Add(edge.Key, edge.Value);
             UpdateOutlines(edges, layout);
             exposed.Clear();
         }
 
+        /// <summary>Обновляет границы выработки после удаления одной клетки и отмечает затронутые участки.</summary>
+        internal void MarkCut(Asteroid body, RockCell cell, int backingGap)
+        {
+            if (!_incrementalCuts) return;
+
+            var key = cell.Key;
+            Vector2Int center = HexLayout.KeyCenter(key);
+            _dirtySections.Add(SectionAt(cell.Center));
+            for (int i = 0; i < Corners.Length; i++)
+            {
+                var direction = Neighbors[i];
+                var adjacent = (key.q + direction.q, key.r + direction.r);
+                if (body.Slots.ContainsKey(adjacent))
+                    _dirtySections.Add(SectionAt(body.Layout.Center(adjacent)));
+                else
+                    _cutEdges.Remove(center + Corners[i]);
+            }
+
+            // У общей вершины новая граница может занять место удалённого ребра.
+            for (int i = 0; i < Corners.Length; i++)
+            {
+                var direction = Neighbors[i];
+                if (!body.Slots.ContainsKey((key.q + direction.q, key.r + direction.r))) continue;
+                _cutEdges.Add(center + Corners[(i + 1) % Corners.Length], center + Corners[i]);
+            }
+
+            // Опора задней стенки проверяется вдоль трёх осей гекс-сетки.
+            foreach (var direction in Neighbors)
+                for (int distance = 1; distance <= backingGap; distance++)
+                {
+                    var adjacent = (key.q + direction.q * distance, key.r + direction.r * distance);
+                    if (!body.Excavated.Contains(adjacent)) break;
+                    _dirtySections.Add(SectionAt(body.Layout.Center(adjacent)));
+                }
+        }
+
+        /// <summary>Обновляет видимые изменения от накопившихся ударов и физический контур.</summary>
+        internal void RebuildCuts(Asteroid body, int backingGap)
+        {
+            if (!_incrementalCuts || _dirtySections.Count == 0)
+            {
+                Rebuild(body, backingGap);
+                return;
+            }
+
+            RenderSections(body, backingGap, _dirtySections);
+            _dirtySections.Clear();
+            foreach (var edge in _cutEdges) _edges.Add(edge.Key, edge.Value);
+            UpdateOutlines(_edges, body.Layout);
+        }
+
+        /// <summary>Подгружает ближайшие участки планетоида в пределах лимита на один кадр.</summary>
+        internal void LoadPendingSections(Asteroid body, int backingGap)
+        {
+            if (_pendingSections.Count == 0) return;
+            _sectionBatch.Clear();
+            while (_sectionBatch.Count < SectionsPerFrame && _pendingSections.TryDequeue(out Vector2Int section))
+                _sectionBatch.Add(section);
+            RenderSections(body, backingGap, _sectionBatch);
+        }
+
+        private void RenderSections(Asteroid body, int backingGap, HashSet<Vector2Int> sections)
+        {
+            HexLayout layout = body.Layout;
+            System.Predicate<(int q, int r)> isSolid = body.Slots.ContainsKey;
+            System.Predicate<(int q, int r)> isExcavated = body.Excavated.Contains;
+            foreach (Vector2Int section in sections)
+            {
+                Vector2 minimum = (Vector2)section * SectionSize;
+                Vector2 maximum = minimum + Vector2.one * SectionSize;
+                // q растёт вправо и убывает вверх, r зависит только от высоты.
+                Vector2 left = layout.Axial(new Vector2(minimum.x, maximum.y));
+                Vector2 right = layout.Axial(new Vector2(maximum.x, minimum.y));
+                int lastR = Mathf.CeilToInt(left.y);
+                int lastQ = Mathf.CeilToInt(right.x);
+                int firstQ = Mathf.FloorToInt(left.x);
+                for (int r = Mathf.FloorToInt(right.y); r <= lastR; r++)
+                for (int q = firstQ; q <= lastQ; q++)
+                {
+                    var key = (q, r);
+                    Vector2 center = layout.Center(key);
+                    if (SectionAt(center) != section) continue;
+                    if (body.Slots.TryGetValue(key, out RockCell cell))
+                        AddSolidFace(body, cell, OnBoundary(body, key));
+                    else if (isExcavated(key) && HexConnectivity.SupportsBacking(key, isSolid, isExcavated, backingGap))
+                        AddBacking(layout, key, center);
+                }
+            }
+
+            UploadSections(sections);
+        }
+
+        private static bool OnBoundary(Asteroid body, (int q, int r) key)
+        {
+            foreach (var neighbor in Neighbors)
+                if (!body.Slots.ContainsKey((key.q + neighbor.q, key.r + neighbor.r))) return true;
+            return false;
+        }
+
+        private void AddSolidFace(Asteroid body, RockCell cell, bool boundary)
+        {
+            var key = cell.Key;
+            bool plating = body.Kind == CelestialKind.AlienBase && cell.Material.Id == "iron" && boundary;
+            float clue = cell.Fracture || plating ? 1f :
+                boundary && cell.Material.Value > 0 && (key.q - 3 * key.r) % 9 == 0 ? 0.38f : 0f;
+            float grain = Mathf.PerlinNoise(key.q * 0.72f + 50, key.r * 0.56f + 20);
+            Color32 tint = cell.Tint;
+            tint.a = (byte)(RecoveryContract.MineralSkill(cell.Material.Id) switch
+            {
+                RecoveryContract.Gear.Metallurgy => 128,
+                RecoveryContract.Gear.Crystals => 255,
+                _ => 0
+            });
+            AddFace(body.Layout, key, cell.Center, cell.Diameter, tint, new Vector4(clue, boundary ? 1 : 0, 0, grain));
+        }
+
+        private void AddBacking(HexLayout layout, (int q, int r) key, Vector2 center) =>
+            AddFace(layout, key, center, layout.Scale, new Color32(0, 0, 0, 255), new Vector4(0, 0, 1, 0.5f));
+
+        private void AddFace(HexLayout layout, (int q, int r) key, Vector2 center, float diameter, Color32 tint,
+            Vector4 data)
+        {
+            bool aligned = data.z > 0.5f || (layout.Extent == 0 && diameter == layout.Scale);
+            Vector2Int latticeCenter = HexLayout.KeyCenter(key);
+            var buffers = BuffersAt(center);
+            int start = buffers.Vertices.Count;
+            for (int i = 0; i < Corners.Length; i++)
+            {
+                Vector2Int corner = Corners[i];
+                Vector2 face = new(corner.x * HexLayout.HalfWidth, corner.y * HexLayout.QuarterHeight);
+                buffers.Vertices.Add(aligned ? layout.Point(latticeCenter + corner) : center + face * diameter);
+                buffers.Colors.Add(tint);
+                buffers.Shell.Add(data);
+                buffers.Centers.Add(center);
+                buffers.Faces.Add(face);
+            }
+
+            // Атрибуты грани линейны, поэтому центральная вершина не нужна.
+            for (int i = 1; i < Corners.Length - 1; i++)
+            {
+                buffers.Triangles.Add(start);
+                buffers.Triangles.Add(start + i);
+                buffers.Triangles.Add(start + i + 1);
+            }
+        }
+
+        private static Vector2Int SectionAt(Vector2 position) => Vector2Int.FloorToInt(position / SectionSize);
+
         private MeshBuffers BuffersAt(Vector2 position)
         {
             if (_singleSection != null) return SingleBuffers;
-            Vector2Int key = Vector2Int.FloorToInt(position / SectionSize);
+            Vector2Int key = SectionAt(position);
             if (SectionBuffers.TryGetValue(key, out var buffers)) return buffers;
             buffers = BufferPool.Count > 0 ? BufferPool.Pop() : new MeshBuffers();
             SectionBuffers.Add(key, buffers);
             return buffers;
         }
 
-        private void UploadSections()
+        private void UploadSections(HashSet<Vector2Int> dirty = null)
         {
             if (_singleSection != null)
             {
@@ -297,7 +437,15 @@ namespace Undergrid.Expedition
             }
 
             // Unity отсекает рендереры отдельных участков по их границам. Физический контур остаётся общим.
-            foreach (var section in _sections.Values) section.Populated = false;
+            if (dirty == null)
+            {
+                foreach (var section in _sections.Values) section.Populated = false;
+            }
+            else
+            {
+                foreach (Vector2Int key in dirty)
+                    if (_sections.TryGetValue(key, out var section)) section.Populated = false;
+            }
             try
             {
                 foreach (var item in SectionBuffers)
@@ -319,7 +467,10 @@ namespace Undergrid.Expedition
                 }
                 SectionBuffers.Clear();
             }
-            SetVisible(_visible);
+            if (dirty == null) SetVisible(_visible);
+            else
+                foreach (Vector2Int key in dirty)
+                    if (_sections.TryGetValue(key, out var section)) section.SetVisible(_visible);
         }
 
         private static bool CoversBacking(RockCell cell, Vector2 center, float pitch)
