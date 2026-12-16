@@ -63,7 +63,7 @@ namespace Undergrid.Expedition
             if (_world.Streamed) PrepareRegions();
             if (RunArchive.WaitingForRestore) return;
             GenerateRock(transform.position, _radius, 0);
-            if (_world.Streamed) GenerateLandmarks();
+            if (_world.Streamed) GenerateInitialLandmarks();
             else GenerateBelt(_extraAsteroids);
             GenerateContractSample();
             SetSimulationOrigin(Vector2.zero, Vector2.zero);
@@ -74,77 +74,48 @@ namespace Undergrid.Expedition
             _observer = observer;
             _carrier = carrier;
             if (_world.Streamed) PopulateNearbyRegions(observer, carrier);
-            float elapsed = Mathf.Max(0, Time.time - _lastOriginUpdate);
-            _lastOriginUpdate = Time.time;
-            _simulation.Clear();
-            foreach (Asteroid body in _bodies)
-            {
-                if (_world.Streamed && !body.gameObject.activeSelf && elapsed > 0)
-                    AdvanceDistantBody(body, elapsed, observer);
-                float range = body.Radius + 92;
-                Vector2 center = body.Body.position;
-                bool nearby = (center - _observer).sqrMagnitude < range * range ||
-                    (center - _carrier).sqrMagnitude < range * range;
-                body.SetFieldActive(nearby);
-                if (!nearby) continue;
-                if (body.Geometry == null) BuildGeometry(body);
-                _simulation.Add(body);
-            }
+            RefreshInterest();
         }
 
         private void BuildGeometry(Asteroid body)
         {
+            UnpackGeology(body);
+            body.Survey.LoadVisuals(body);
             body.Geometry = new AsteroidGeometry(body.gameObject, body.Survey.Material);
-            body.Recalculate(this);
+            body.RebuildDetail();
         }
 
         internal List<RunArchive.Body> CaptureBodies()
         {
             var result = new List<RunArchive.Body>(_bodies.Count);
+            float now = Time.time;
             foreach (Asteroid rock in _bodies)
             {
-                var cells = new int[rock.Cells.Count * 4];
-                var diameters = new float[rock.Cells.Count];
-                var support = new List<int>();
-                var excavated = new int[rock.Excavated.Count * 2];
-                int index = 0;
-                foreach (RockCell cell in rock.Cells.Values)
-                {
-                    int cellIndex = index / 4;
-                    diameters[cellIndex] = cell.Diameter;
-                    if (cell.ExtraSlots != null)
-                        foreach (var key in cell.ExtraSlots)
-                        {
-                            support.Add(cellIndex);
-                            support.Add(key.q);
-                            support.Add(key.r);
-                        }
-                    cells[index++] = cell.Key.q;
-                    cells[index++] = cell.Key.r;
-                    cells[index++] = MaterialCode(cell.Material);
-                    cells[index++] = cell.Fracture ? 1 : 0;
-                }
-                index = 0;
-                foreach (var key in rock.Excavated)
-                {
-                    excavated[index++] = key.q;
-                    excavated[index++] = key.r;
-                }
-                result.Add(new RunArchive.Body
-                {
-                    position = rock.Body.position, velocity = rock.DriftVelocity, rotation = rock.Body.rotation,
-                    spin = rock.DriftSpin, scale = rock.CellScale, profile = rock.Profile,
-                    extent = rock.Layout.Extent, angle = rock.Layout.Angle, variation = rock.Layout.Variation, layoutSeed = rock.Layout.Seed, surveyExtent = rock.Survey.Extent,
-                    kind = (int)rock.Kind, debris = rock.IsDebris, tunnels = rock.HasTunnels,
-                    caves = CaptureCaves(rock),
-                    sample = rock.IsContractSample, fragment = rock.IsFragment, cells = cells, excavated = excavated,
-                    diameters = diameters, support = support.Count > 0 ? support.ToArray() : null
-                });
+                var data = rock.PackedGeology ?? CaptureGeology(rock);
+                data.position = PositionOf(rock, now);
+                data.velocity = rock.DriftVelocity;
+                data.rotation = _world.Streamed && !rock.gameObject.activeSelf ? rock.DormantRotation(now) : rock.Body.rotation;
+                data.spin = rock.DriftSpin;
+                data.scale = rock.CellScale;
+                data.profile = rock.Profile;
+                data.extent = rock.Layout.Extent;
+                data.angle = rock.Layout.Angle;
+                data.variation = rock.Layout.Variation;
+                data.layoutSeed = rock.Layout.Seed;
+                data.surveyExtent = rock.Survey.Extent;
+                data.kind = (int)rock.Kind;
+                data.debris = rock.IsDebris;
+                data.tunnels = rock.HasTunnels;
+                data.sample = rock.IsContractSample;
+                data.fragment = rock.IsFragment;
+                rock.CaptureStatistics(data);
+                result.Add(data);
             }
             return result;
         }
 
         internal List<Asteroid> ActiveBodies => _simulation;
+        internal bool UsesStreamedField => _world.Streamed;
 
         internal int IndexOf(Asteroid body) => _bodies.IndexOf(body);
         internal Asteroid AtIndex(int index) => index >= 0 && index < _bodies.Count ? _bodies[index] : null;
@@ -180,32 +151,19 @@ namespace Undergrid.Expedition
                 {
                     ContractSample = rock;
                     rock.DisplayName = "Образец К-17";
-                    rock.Survey.Material.SetColor("_ShellTint", new Color(0.35f, 0.30f, 0.15f));
+                    rock.Survey.Tint = new Color(0.35f, 0.30f, 0.15f);
                 }
-                for (int i = 0; i + 3 < data.cells.Length; i += stride)
+                if (archiveVersion >= 7 && data.mass > 0 && data.radius > 0)
                 {
-                    var key = (data.cells[i], data.cells[i + 1]);
-                    ElementDefinition material = MaterialAt(data.cells[i + 2]);
-                    int cellIndex = i / stride;
-                    float diameter = data.diameters != null && cellIndex < data.diameters.Length ? data.diameters[cellIndex] : 0;
-                    AddCell(rock, key.Item1, key.Item2, material, data.cells[i + 3] == 1, diameter);
+                    rock.RestoreStatistics(data, BackingGap);
+                    rock.PackedGeology = data;
+                    RemainingOre += rock.OreCount;
                 }
-                if (data.support != null)
-                    for (int i = 0; i + 2 < data.support.Length; i += 3)
-                    {
-                        int root = data.support[i] * stride;
-                        var cell = rock.Cells[(data.cells[root], data.cells[root + 1])];
-                        rock.AssignSlot(cell, (data.support[i + 1], data.support[i + 2]));
-                    }
-                for (int i = 0; i + 1 < data.excavated.Length; i += 2)
+                else
                 {
-                    var key = (data.excavated[i], data.excavated[i + 1]);
-                    rock.Excavated.Add(key);
-                    rock.Survey.MarkExcavation(rock.Layout.Center(key));
+                    RestoreGeology(rock, data, stride, archiveVersion);
+                    rock.Recalculate(this);
                 }
-                RestoreCaves(rock, data.caves, archiveVersion);
-                rock.Survey.ApplyExcavation();
-                rock.Recalculate(this);
                 rock.Body.linearVelocity = data.velocity;
                 rock.Body.angularVelocity = data.spin;
             }
@@ -217,7 +175,7 @@ namespace Undergrid.Expedition
             Asteroid sample = CreateBody(transform.position + (Vector3)_sampleOffset, Quaternion.Euler(0, 0, 12), 1, new HexLayout(0.4f));
             sample.IsContractSample = true;
             sample.DisplayName = "Образец К-17";
-            sample.Survey.Material.SetColor("_ShellTint", new Color(0.35f, 0.30f, 0.15f));
+            sample.Survey.Tint = new Color(0.35f, 0.30f, 0.15f);
             foreach (var coord in HexUtils.GenerateHexagon(2))
             {
                 int ring = Mathf.Max(Mathf.Abs(coord.q), Mathf.Abs(coord.r), Mathf.Abs(coord.q + coord.r));
@@ -258,6 +216,8 @@ namespace Undergrid.Expedition
             body.IsDebris = debris;
             body.HasTunnels = tunnels;
             ApplyAppearance(body);
+            bool customOre = _world.Streamed && (index != 0 || _world.oreFill != RunArchive.WorldOptions.DefaultOreFill ||
+                _world.oreVariety != RunArchive.WorldOptions.DefaultOreVariety);
             var terrain = new Dictionary<(int q, int r), (ElementDefinition material, bool fracture)>();
             foreach (var coord in HexUtils.GenerateHexagon(exactOutline ? radius : radius + radius / 4))
             {
@@ -280,12 +240,13 @@ namespace Undergrid.Expedition
                 if (index == 0 && coord.r != 0 && coord.q < -radius + 2 && Mathf.Abs(coord.r) < 4) continue;
 
                 float frequency = packed ? smallPitch : 1f;
-                float vein = Mathf.PerlinNoise(coord.q * 0.081f * frequency + offset, coord.r * 0.095f * frequency + 8.2f);
+                float vein = customOre ? 0f : Mathf.PerlinNoise(coord.q * 0.081f * frequency + offset, coord.r * 0.095f * frequency + 8.2f);
                 float core = Mathf.Clamp01(1f - (float)rings / radius);
                 float richness = kind == CelestialKind.Planetoid ? (float)random.NextDouble() : vein;
                 bool plating = baseRoom && core > 0.07f && IsTunnel(location, phase,
                     tunnelWidth + 2.2f / radius, true, 2.2f / radius);
-                terrain.Add((coord.q, coord.r), (plating ? _iron : SectorMaterial(kind, profile, richness, core, Mathf.PerlinNoise(x * 8 + offset, y * 8)), false));
+                terrain.Add((coord.q, coord.r), (plating ? _iron : customOre ? _rock : SectorMaterial(kind, profile, richness, core,
+                    Mathf.PerlinNoise(x * 8 + offset, y * 8)), false));
             }
 
             // У части тел выступ держится на одной клетке в выемке.
@@ -298,9 +259,7 @@ namespace Undergrid.Expedition
                 terrain.Remove(key);
 
             // При стандартных значениях сохраняем проверенную жилу первого рейса.
-            if (_world.Streamed && (index != 0 || _world.oreFill != RunArchive.WorldOptions.DefaultOreFill ||
-                _world.oreVariety != RunArchive.WorldOptions.DefaultOreVariety))
-                DistributeOre(terrain, kind, profile, offset, radius);
+            if (customOre) DistributeOre(terrain, kind, profile, offset, radius);
 
             if (packed) PackHexes(body, terrain, radius, random, kind == CelestialKind.Crystalloid);
             else
@@ -351,8 +310,7 @@ namespace Undergrid.Expedition
             piece.Profile = profile;
             piece.DisplayName = RockNames[profile];
             piece.Survey = new AsteroidSurvey(_shellShader, survey, surveyExtent);
-            piece.Survey.Material.SetColor("_ShellTint", ShellColors[profile]);
-            if (survey != null) piece.Geometry = new AsteroidGeometry(root, piece.Survey.Material);
+            piece.Survey.Tint = ShellColors[profile];
             piece.IsFragment = survey != null;
             _bodies.Add(piece);
             _simulation.Add(piece);
@@ -363,7 +321,7 @@ namespace Undergrid.Expedition
         {
             body.DisplayName = BodyName(body);
             int palette = body.Kind == CelestialKind.Crystalloid ? 2 : body.Kind == CelestialKind.Metalloid ? 1 : body.Profile;
-            body.Survey.Material.SetColor("_ShellTint", ShellColors[palette]);
+            body.Survey.Tint = ShellColors[palette];
         }
 
         private RockCell AddCell(Asteroid owner, int q, int r, ElementDefinition material, bool fracture = false,
@@ -381,20 +339,7 @@ namespace Undergrid.Expedition
 
         private void FixedUpdate()
         {
-            for (int i = 0; i < _simulation.Count; i++)
-            {
-                Asteroid first = _simulation[i];
-                for (int j = i + 1; j < _simulation.Count; j++)
-                {
-                    Asteroid second = _simulation[j];
-                    Vector2 offset = second.Body.worldCenterOfMass - first.Body.worldCenterOfMass;
-                    float radius = first.Radius + second.Radius;
-                    if (offset.sqrMagnitude >= (radius + 5) * (radius + 5)) continue;
-                    Vector2 force = Attraction(offset, radius) * (first.Body.mass * second.Body.mass);
-                    first.Body.AddForce(force);
-                    second.Body.AddForce(-force);
-                }
-            }
+            if (_gravity > 0) ApplyLocalGravity();
         }
 
         private Vector2 Attraction(Vector2 offset, float radius)
@@ -421,7 +366,7 @@ namespace Undergrid.Expedition
             Vector2 target = origin;
             foreach (Asteroid body in _bodies)
             {
-                Vector2 center = body.Body.worldCenterOfMass;
+                Vector2 center = PositionOf(body);
                 float distance = Vector2.Distance(center, origin) - body.Radius;
                 if (distance >= best) continue;
                 best = distance;
@@ -515,7 +460,6 @@ namespace Undergrid.Expedition
                     source.Excavated.Add(key);
                     source.Survey.MarkExcavation(source.Layout.Center(key));
                 }
-            source.Survey.ApplyExcavation();
             if (source.Slots.Count == 0) RemoveBody(source);
             else if (IsLocallyConnected(source, cell)) source.ApplyCut(cell, MassOf(cell));
             else Split(source);
@@ -558,6 +502,7 @@ namespace Undergrid.Expedition
             foreach (Asteroid piece in fragments)
             {
                 piece.Recalculate(this);
+                if (piece.Geometry == null) BuildGeometry(piece);
                 Rigidbody2D body = piece.Body;
                 Vector2 arm = body.worldCenterOfMass - center;
                 body.linearVelocity = velocity + Vector2.Perpendicular(arm) * (spin * Mathf.Deg2Rad);
@@ -575,6 +520,7 @@ namespace Undergrid.Expedition
         {
             if (!_bodies.Remove(piece)) return false;
             _simulation.Remove(piece);
+            if (piece.PackedGeology != null) RemainingOre -= piece.OreCount;
             foreach (RockCell cell in piece.Cells.Values)
             {
                 cell.Active = false;

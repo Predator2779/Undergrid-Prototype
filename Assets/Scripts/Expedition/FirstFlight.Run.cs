@@ -54,7 +54,8 @@ namespace Undergrid.Expedition
             return RunArchive.Write(new RunArchive.Snapshot
             {
                 options = RunArchive.Options ?? RunArchive.WorldOptions.Defaults(),
-                exploredTiles = _field.CaptureRegions(),
+                exploredTiles = _field.CaptureRegions(), regionProgress = _field.CaptureRegionProgress(),
+                deferredLandmarks = _field.CaptureLandmarks(),
                 bodies = _field.CaptureBodies(), drops = _effects.CaptureDrops(), stacks = stacks,
                 credits = Cargo.Credits, charge = Cargo.Charge, oxygen = _oxygen, fuel = Fuel,
                 warehouseCapacity = Cargo.WarehouseSize, upgrades = Contract.GearMask, gearLevels = Contract.CaptureLevels(),
@@ -77,6 +78,8 @@ namespace Undergrid.Expedition
         private void RestoreRun(RunArchive.Snapshot saved)
         {
             _field.RestoreRegions(saved.exploredTiles);
+            _field.RestoreRegionProgress(saved.regionProgress);
+            _field.RestoreLandmarks(saved.deferredLandmarks);
             _field.RestoreBodies(saved.bodies, saved.version);
             int warehouse = saved.version < 7 ? Mathf.Max(0, saved.warehouseCapacity - 80) + Sortie.ExpeditionWarehouse : saved.warehouseCapacity;
             Contract.Restore(saved.reinforced, saved.completed, saved.upgrades, saved.gearLevels);

@@ -112,7 +112,7 @@ namespace Undergrid.Expedition
         public Sortie Cargo { get; private set; }
         internal RecoveryContract Contract { get; private set; }
         internal Vector2? SampleBeacon => JobTracked(SampleJobBit) && !Contract.Completed && _field.ContractSample && _cable.Load != _field.ContractSample
-            ? _field.ContractSample.Body.worldCenterOfMass
+            ? _field.PositionOf(_field.ContractSample)
             : null;
         internal string ContractObjective
         {
@@ -194,6 +194,15 @@ namespace Undergrid.Expedition
         {
             if (!_running) return;
             if (_music) _music.volume = RunMenu.Music;
+            if (Time.time >= _nextSimulation)
+            {
+                _field.ObserveViewport(_camera, Pilot.linearVelocity, _ship.linearVelocity);
+                _field.SetSimulationOrigin(Pilot.position, _ship.position);
+                _effects.UpdateDropInterest(_camera, Pilot.position, _ship.position, _field.SectorRadius);
+                _nextSimulation = Time.time + 0.15f;
+                ReceiveLooseCargo();
+            }
+            if (!MenuOpen && !_port.IsOpen) _field.PumpRegions();
             UpdateAssignments();
             if (_port.IsOpen)
             {
@@ -420,13 +429,7 @@ namespace Undergrid.Expedition
         {
             if (!_running) return;
             if (_shipLost) RecoverShip();
-            WrapSector();
-            if (Time.fixedTime >= _nextSimulation)
-            {
-                _field.SetSimulationOrigin(Pilot.position, _ship.position);
-                _nextSimulation = Time.fixedTime + 0.3f;
-                ReceiveLooseCargo();
-            }
+            if (WrapSector()) _nextSimulation = 0;
             _cable.Winch();
             bool landing = _parking.IsLanding;
             _parking.Follow();

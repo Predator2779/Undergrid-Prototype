@@ -1,0 +1,113 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Undergrid.Expedition
+{
+    public sealed partial class OreField
+    {
+        private const float CollisionMargin = 20f;
+        private const float ImmediateRange = 13f;
+        private const float ViewMargin = 6f;
+        private const float DetailKeepSeconds = 2.5f;
+        private const int MeshBuildsPerRefresh = 3;
+        private Vector2 _viewCenter, _viewRight, _viewUp, _viewHalfSize;
+        private float _observerLead, _carrierLead;
+        private readonly List<(Asteroid rock, float distance)> _detailsNeeded = new();
+
+        internal void ObserveViewport(Camera view, Vector2 velocity, Vector2 carrierVelocity)
+        {
+            _viewCenter = view.transform.position;
+            _viewRight = view.transform.right;
+            _viewUp = view.transform.up;
+            _viewHalfSize = new Vector2(view.orthographicSize * view.aspect, view.orthographicSize);
+            _observerLead = velocity.magnitude * 0.28f;
+            _carrierLead = carrierVelocity.magnitude * 0.28f;
+        }
+
+        private void RefreshInterest()
+        {
+            float now = Time.time;
+            float viewportMargin = ViewMargin + _observerLead;
+            bool useViewport = _viewHalfSize.x > 0 && (_viewCenter - _observer).sqrMagnitude <= 50f * 50f;
+            _simulation.Clear();
+            _detailsNeeded.Clear();
+            int packed = 0;
+
+            foreach (Asteroid body in _bodies)
+            {
+                Vector2 center = PositionOf(body, now);
+                float radius = body.RenderRadius;
+                float observerDistance = (center - _observer).sqrMagnitude;
+                float carrierDistance = (center - _carrier).sqrMagnitude;
+                bool inView = useViewport && InViewport(center, radius, viewportMargin);
+                bool near = observerDistance < Square(radius + CollisionMargin + _observerLead) ||
+                    carrierDistance < Square(radius + CollisionMargin + _carrierLead) || inView;
+
+                if (!near)
+                {
+                    body.SetFieldActive(false);
+                    if (now - body.DormantSince > DetailKeepSeconds)
+                    {
+                        if (body.Geometry != null) body.ReleaseDetail();
+                        if (packed < 4 && body.PackedGeology == null && !body.IsContractSample)
+                        {
+                            PackGeology(body);
+                            packed++;
+                        }
+                    }
+                    continue;
+                }
+
+                bool immediate = observerDistance < Square(radius + ImmediateRange + _observerLead) ||
+                    carrierDistance < Square(radius + ImmediateRange + _carrierLead);
+                if (body.Geometry == null && !immediate)
+                {
+                    body.SetFieldActive(false);
+                    _detailsNeeded.Add((body, Mathf.Min(observerDistance, carrierDistance)));
+                    continue;
+                }
+
+                Activate(body, center, now, !useViewport || inView);
+            }
+
+            _detailsNeeded.Sort((left, right) => left.distance.CompareTo(right.distance));
+            for (int i = 0; i < Mathf.Min(MeshBuildsPerRefresh, _detailsNeeded.Count); i++)
+            {
+                Asteroid body = _detailsNeeded[i].rock;
+                Vector2 center = PositionOf(body, now);
+                Activate(body, center, now, !useViewport || InViewport(center, body.RenderRadius, viewportMargin));
+            }
+        }
+
+        internal Vector2 PositionOf(Asteroid body) => PositionOf(body, Time.time);
+
+        private Vector2 PositionOf(Asteroid body, float now) =>
+            _world.Streamed && !body.gameObject.activeSelf
+                ? SectorWrap.Nearest(body.DormantPosition(now), _observer, _sectorRadius)
+                : body.Body.position;
+
+        private void Activate(Asteroid body, Vector2 center, float now, bool visible)
+        {
+            if (_world.Streamed && !body.gameObject.activeSelf)
+            {
+                float rotation = body.DormantRotation(now);
+                body.Body.position = center;
+                body.Body.rotation = rotation;
+                body.transform.SetPositionAndRotation(center, Quaternion.Euler(0, 0, rotation));
+            }
+            body.SetFieldActive(true);
+            if (body.Geometry == null) BuildGeometry(body);
+            body.Geometry.SetVisible(visible);
+            _simulation.Add(body);
+        }
+
+        private bool InViewport(Vector2 position, float radius, float margin)
+        {
+            Vector2 offset = position - _viewCenter;
+            return Mathf.Abs(Vector2.Dot(offset, _viewRight)) <= _viewHalfSize.x + radius + margin &&
+                Mathf.Abs(Vector2.Dot(offset, _viewUp)) <= _viewHalfSize.y + radius + margin;
+        }
+
+        private static float Square(float value) => value * value;
+    }
+}

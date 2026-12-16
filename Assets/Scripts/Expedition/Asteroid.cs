@@ -14,10 +14,11 @@ namespace Undergrid.Expedition
         private float _nextMeshUpdate;
         private Vector2 _distantVelocity;
         private float _distantSpin;
-        internal readonly Dictionary<(int q, int r), RockCell> Cells = new();
-        internal readonly Dictionary<(int q, int r), RockCell> Slots = new();
-        internal readonly HashSet<(int q, int r)> Excavated = new();
-        internal readonly HashSet<(int q, int r)> Caves = new();
+        internal Dictionary<(int q, int r), RockCell> Cells = new();
+        internal Dictionary<(int q, int r), RockCell> Slots = new();
+        internal HashSet<(int q, int r)> Excavated = new();
+        internal HashSet<(int q, int r)> Caves = new();
+        internal RunArchive.Body PackedGeology { get; set; }
         internal AsteroidSurvey Survey { get; set; }
         internal AsteroidGeometry Geometry { get; set; }
         internal HexLayout Layout { get; set; }
@@ -63,11 +64,16 @@ namespace Undergrid.Expedition
         internal string DisplayName { get; set; }
         public Rigidbody2D Body { get; private set; }
         internal Vector2 DriftVelocity => gameObject.activeSelf ? Body.linearVelocity : _distantVelocity;
+        internal float DormantSince { get; private set; }
         internal float DriftSpin => gameObject.activeSelf ? Body.angularVelocity : _distantSpin;
         public int Value { get; private set; }
         public int OreCount { get; private set; }
         public float Radius { get; private set; }
         internal float Area { get; private set; }
+        internal float RenderRadius { get; private set; }
+
+        internal Vector2 DormantPosition(float now) => (Vector2)transform.position + _distantVelocity * Mathf.Max(0, now - DormantSince);
+        internal float DormantRotation(float now) => Mathf.Repeat(transform.eulerAngles.z + _distantSpin * Mathf.Max(0, now - DormantSince), 360f);
 
         private void Awake()
         {
@@ -85,6 +91,7 @@ namespace Undergrid.Expedition
             {
                 _distantVelocity = Body.linearVelocity;
                 _distantSpin = Body.angularVelocity;
+                DormantSince = Time.time;
                 gameObject.SetActive(false);
                 return;
             }
@@ -93,6 +100,54 @@ namespace Undergrid.Expedition
             gameObject.SetActive(true);
             Body.linearVelocity = _distantVelocity;
             Body.angularVelocity = _distantSpin;
+        }
+
+        internal void CaptureStatistics(RunArchive.Body stored)
+        {
+            stored.mass = (float)_mass;
+            stored.massCenter = WeightedCenter();
+            stored.inertia = InertiaAt(stored.massCenter);
+            stored.radius = Radius;
+            stored.renderRadius = RenderRadius;
+            stored.area = Area;
+            stored.oreUnits = OreCount;
+            stored.value = Value;
+        }
+
+        internal void RestoreStatistics(RunArchive.Body stored, int backingGap)
+        {
+            _backingGap = backingGap;
+            _mass = stored.mass;
+            _weightedX = stored.massCenter.x * _mass;
+            _weightedY = stored.massCenter.y * _mass;
+            _moment = stored.inertia + _mass * stored.massCenter.sqrMagnitude;
+            SetMass();
+            Radius = stored.radius;
+            RenderRadius = stored.renderRadius;
+            Area = stored.area;
+            OreCount = stored.oreUnits;
+            Value = stored.value;
+        }
+
+        internal void ForgetLiveCells()
+        {
+            Cells = new Dictionary<(int, int), RockCell>();
+            Slots = new Dictionary<(int, int), RockCell>();
+            Excavated = new HashSet<(int, int)>();
+            Caves = new HashSet<(int, int)>();
+        }
+
+        internal void ReleaseDetail()
+        {
+            Geometry?.Release();
+            Geometry = null;
+            Survey.Release();
+        }
+
+        internal void RebuildDetail()
+        {
+            Geometry.Rebuild(this, _backingGap);
+            SetMass();
         }
 
         private void LateUpdate()
@@ -131,8 +186,10 @@ namespace Undergrid.Expedition
             Vector2 center = WeightedCenter();
             Body.mass = (float)_mass;
             Body.centerOfMass = center;
-            Body.inertia = Mathf.Max(0.001f, (float)(_moment - _mass * center.sqrMagnitude));
+            Body.inertia = InertiaAt(center);
         }
+
+        private float InertiaAt(Vector2 center) => Mathf.Max(0.001f, (float)(_moment - _mass * center.sqrMagnitude));
 
         private Vector2 WeightedCenter() => new((float)(_weightedX / _mass), (float)(_weightedY / _mass));
 
@@ -171,6 +228,7 @@ namespace Undergrid.Expedition
                 Radius = Mathf.Max(Radius, offset.magnitude + cell.Radius);
             }
 
+            RenderRadius = Radius + center.magnitude;
             Geometry?.Rebuild(this, _backingGap);
             _meshDirty = false;
             _nextMeshUpdate = Time.time + MeshUpdateInterval;

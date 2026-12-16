@@ -28,12 +28,14 @@ namespace Undergrid.Expedition
         private readonly FlightSounds _audio;
         private readonly PhysicsMaterial2D _bounce;
         private readonly List<LooseOre> _ore = new();
+        private readonly List<LooseOre> _nearOre = new();
 
         private sealed class LooseOre
         {
             internal Transform View;
             internal Rigidbody2D Body;
             internal float ReadyAt;
+            internal Vector2 DormantVelocity;
             internal CargoKind Kind;
             internal int Count;
         }
@@ -108,7 +110,39 @@ namespace Undergrid.Expedition
             collider.offset = bounds.center;
             collider.sharedMaterial = _bounce;
             Physics2D.IgnoreCollision(collider, _miner.GetComponent<Collider2D>());
-            _ore.Add(new LooseOre { View = view.transform, Body = body, Kind = kind, Count = count, ReadyAt = Time.time + PickupDelay });
+            var drop = new LooseOre { View = view.transform, Body = body, Kind = kind, Count = count, ReadyAt = Time.time + PickupDelay };
+            _ore.Add(drop);
+            _nearOre.Add(drop);
+        }
+
+        internal void UpdateDropInterest(Camera view, Vector2 observer, Vector2 carrier, float sectorRadius)
+        {
+            _nearOre.Clear();
+            float viewRange = view.orthographicSize * Mathf.Sqrt(1f + view.aspect * view.aspect) + 6f;
+            Vector2 cameraCenter = view.transform.position;
+            foreach (LooseOre ore in _ore)
+            {
+                bool wasActive = ore.View.gameObject.activeSelf;
+                Vector2 original = wasActive ? ore.Body.position : (Vector2)ore.View.position;
+                Vector2 center = SectorWrap.Nearest(original, observer, sectorRadius);
+                bool near = (center - cameraCenter).sqrMagnitude <= viewRange * viewRange ||
+                    (center - observer).sqrMagnitude <= 20f * 20f || (center - carrier).sqrMagnitude <= 15f * 15f;
+                if (near != wasActive)
+                {
+                    if (!near)
+                    {
+                        ore.DormantVelocity = ore.Body.linearVelocity;
+                        ore.View.gameObject.SetActive(false);
+                    }
+                    else
+                    {
+                        SectorWrap.Move(ore.Body, center);
+                        ore.View.gameObject.SetActive(true);
+                        ore.Body.linearVelocity = ore.DormantVelocity;
+                    }
+                }
+                if (near) _nearOre.Add(ore);
+            }
         }
 
         internal void WrapDrops(Vector2 observer, Vector2 shift, float edge)
@@ -133,7 +167,8 @@ namespace Undergrid.Expedition
                 result.Add(new RunArchive.Drop
                 {
                     id = ore.Kind.Id, name = ore.Kind.Name, value = ore.Kind.Value, count = ore.Count,
-                    position = ore.Body.position, velocity = ore.Body.linearVelocity
+                    position = ore.View.gameObject.activeSelf ? ore.Body.position : (Vector2)ore.View.position,
+                    velocity = ore.View.gameObject.activeSelf ? ore.Body.linearVelocity : ore.DormantVelocity
                 });
             return result;
         }
@@ -216,7 +251,7 @@ namespace Undergrid.Expedition
         {
             float nearest = reach * reach;
             string name = null;
-            foreach (LooseOre ore in _ore)
+            foreach (LooseOre ore in _nearOre)
             {
                 float distance = (ore.Body.position - point).sqrMagnitude;
                 if (distance > nearest) continue;
@@ -228,10 +263,11 @@ namespace Undergrid.Expedition
 
         internal string Collect(Sortie cargo, float radius)
         {
+            if (cargo.OnBoard) return null;
             StringBuilder picked = null;
-            for (int i = _ore.Count - 1; i >= 0; i--)
+            for (int i = _nearOre.Count - 1; i >= 0; i--)
             {
-                LooseOre drop = _ore[i];
+                LooseOre drop = _nearOre[i];
                 if (Time.time < drop.ReadyAt || (drop.Body.position - _miner.position).sqrMagnitude > radius * radius)
                     continue;
                 int amount = cargo.Collect(drop.Kind, drop.Count);
@@ -246,7 +282,8 @@ namespace Undergrid.Expedition
                 picked.Append('+').Append(amount).Append(' ').Append(drop.Kind.Name);
                 if (drop.Count > 0) continue;
 
-                _ore.RemoveAt(i);
+                _nearOre.RemoveAt(i);
+                _ore.Remove(drop);
                 drop.Body.simulated = false;
                 Transform view = drop.View;
                 Vector3 start = view.position;

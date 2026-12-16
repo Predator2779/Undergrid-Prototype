@@ -83,6 +83,8 @@ namespace Undergrid.Expedition
             public WorldOptions options;
             public List<Body> bodies;
             public int[] exploredTiles;
+            public int[] regionProgress;
+            public int[] deferredLandmarks;
             public List<Stack> stacks;
             public List<Drop> drops;
             public int credits;
@@ -122,6 +124,9 @@ namespace Undergrid.Expedition
             public bool sample, fragment, debris, tunnels;
             public int[] cells, excavated, support, caves;
             public float[] diameters;
+            public float mass, inertia, radius, renderRadius, area;
+            public Vector2 massCenter;
+            public int oreUnits, value;
         }
 
         [Serializable]

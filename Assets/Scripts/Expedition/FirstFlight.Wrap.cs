@@ -4,7 +4,9 @@ namespace Undergrid.Expedition
 {
     public sealed partial class FirstFlight
     {
-        private void WrapSector()
+        private float _nextImageRefresh;
+
+        private bool WrapSector()
         {
             float edge = _field.SectorRadius;
             Vector2 observer = Pilot.position;
@@ -12,8 +14,11 @@ namespace Undergrid.Expedition
             Vector2 shift = canonical - observer;
             if (shift.sqrMagnitude < 1f) shift = Vector2.zero;
 
-            bool refreshImages = shift != Vector2.zero || Time.fixedTime >= _nextSimulation;
-            if (!refreshImages) return;
+            bool moved = shift != Vector2.zero;
+            if (!moved && (Time.fixedTime < _nextImageRefresh ||
+                Mathf.Max(Mathf.Abs(observer.x), Mathf.Abs(observer.y), Mathf.Abs(_ship.position.x), Mathf.Abs(_ship.position.y)) < edge - 155f))
+                return false;
+            _nextImageRefresh = Time.fixedTime + 0.15f;
 
             Rigidbody2D station = _port.Support;
             Rigidbody2D parked = _parking.HoldsShip ? _parking.Support : null;
@@ -28,6 +33,7 @@ namespace Undergrid.Expedition
                 parked == station ? shipShift : ImageShift(station, canonical, shift, edge);
             foreach (Asteroid body in _field.Bodies)
             {
+                if (_field.UsesStreamedField && !body.gameObject.activeSelf) continue;
                 Rigidbody2D rock = body.Body;
                 Vector2 translation = rock == ground ? minerShift : rock == parked || body == Tow ?
                     shipShift : ImageShift(rock, canonical, shift, edge);
@@ -47,6 +53,7 @@ namespace Undergrid.Expedition
                 _nextSimulation = 0;
             }
             Physics2D.SyncTransforms();
+            return moved;
         }
 
         private static Vector2 ImageShift(Rigidbody2D body, Vector2 observer, Vector2 shift, float edge)

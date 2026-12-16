@@ -15,42 +15,56 @@ namespace Undergrid.Expedition
         private static readonly int Tool = Shader.PropertyToID("_Tool");
         private static readonly int Scan = Shader.PropertyToID("_Scan");
         private Texture2D _mask;
+        private bool _maskDirty;
         private Vector2 _scanCenter;
         private float _scanRadius;
         private float _scanStart;
         private float _scanEnd;
 
-        internal Material Material { get; }
+        private readonly Shader _shader;
+        internal Color Tint { get; set; }
+        internal Material Material { get; private set; }
 
         internal AsteroidSurvey(Shader shader, AsteroidSurvey source, float extent)
         {
             Extent = source?.Extent ?? Mathf.Max(40f, extent);
             _resolution = Extent > 100f ? 512 : 256;
-            Material = new Material(shader);
-            Material.SetFloat("_ExcavationExtent", Extent);
+            _shader = shader;
             if (source == null) return;
-            if (source._mask) AllocateMask(source._mask);
             _scanCenter = source._scanCenter;
             _scanRadius = source._scanRadius;
             _scanStart = source._scanStart;
             _scanEnd = source._scanEnd;
         }
 
-        private void AllocateMask(Texture2D source = null)
+        internal void LoadVisuals(Asteroid body)
+        {
+            if (Material) return;
+            Material = new Material(_shader);
+            Material.SetFloat("_ExcavationExtent", Extent);
+            Material.SetColor("_ShellTint", Tint);
+            foreach (var key in body.Excavated) MarkExcavation(body.Layout.Center(key));
+            ApplyExcavation();
+            Draw();
+        }
+
+        private void AllocateMask()
         {
             _mask = new Texture2D(_resolution, _resolution, TextureFormat.RGBA32, false, true)
             {
                 filterMode = FilterMode.Bilinear,
                 wrapMode = TextureWrapMode.Clamp
             };
-            _mask.SetPixels32(source ? source.GetPixels32() : new Color32[_resolution * _resolution]);
+            _mask.SetPixels32(new Color32[_resolution * _resolution]);
             _mask.Apply(false);
             Material.SetTexture(Excavation, _mask);
         }
 
         internal void MarkExcavation(Vector2 center)
         {
+            if (!Material) return;
             if (!_mask) AllocateMask();
+            _maskDirty = true;
             float pixelsPerUnit = _resolution / Extent;
             Vector2 pixel = (center / Extent + Vector2.one * 0.5f) * _resolution - Vector2.one * 0.5f;
             int xMin = Mathf.Max(0, Mathf.FloorToInt(pixel.x - DigRadius * pixelsPerUnit));
@@ -70,9 +84,11 @@ namespace Undergrid.Expedition
 
         }
 
-        internal void ApplyExcavation()
+        private void ApplyExcavation()
         {
-            if (_mask) _mask.Apply(false);
+            if (!_maskDirty) return;
+            _mask.Apply(false);
+            _maskDirty = false;
         }
 
         internal void Pulse(Vector2 center, float radius, float duration)
@@ -92,20 +108,29 @@ namespace Undergrid.Expedition
             return _scanEnd - Time.time > 0.45f && (local - _scanCenter).sqrMagnitude <= distance * distance;
         }
 
-        internal void ShowTool(Vector2 center, float progress, float flash = 0) =>
-            Material.SetVector(Tool, new Vector4(center.x, center.y, progress, flash));
+        internal void ShowTool(Vector2 center, float progress, float flash = 0)
+        {
+            if (Material) Material.SetVector(Tool, new Vector4(center.x, center.y, progress, flash));
+        }
 
         internal void Draw()
         {
+            if (!Material) return;
+            ApplyExcavation();
+            if (_scanEnd == 0) return;
             float growth = Mathf.SmoothStep(0, 1, Mathf.Clamp01((Time.time - _scanStart) / GrowTime));
             float fade = Mathf.SmoothStep(0, 1, Mathf.Clamp01((_scanEnd - Time.time) / FadeTime));
             Material.SetVector(Scan, new Vector4(_scanCenter.x, _scanCenter.y, _scanRadius * growth, fade));
+            if (fade == 0) _scanEnd = 0;
         }
 
         internal void Release()
         {
             Object.Destroy(Material);
             Object.Destroy(_mask);
+            Material = null;
+            _mask = null;
+            _maskDirty = false;
         }
     }
 }

@@ -17,15 +17,17 @@ namespace Undergrid.Expedition
             (0, 1), (1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1)
         };
         private readonly Mesh _mesh;
-        private readonly List<Vector3> _vertices = new();
-        private readonly List<int> _triangles = new();
-        private readonly List<Color32> _colors = new();
-        private readonly List<Vector4> _shell = new();
-        private readonly List<Vector2> _centers = new();
-        private readonly List<Vector2> _faces = new();
-        private readonly Dictionary<Vector2Int, Vector2Int> _edges = new();
-        private readonly HashSet<RockCell> _exposed = new();
+        private static readonly List<Vector3> _vertices = new();
+        private static readonly List<int> _triangles = new();
+        private static readonly List<Color32> _colors = new();
+        private static readonly List<Vector4> _shell = new();
+        private static readonly List<Vector2> _centers = new();
+        private static readonly List<Vector2> _faces = new();
+        private static readonly Dictionary<Vector2Int, Vector2Int> _edges = new();
+        private static readonly HashSet<RockCell> _exposed = new();
         private readonly PolygonCollider2D _collider;
+        private readonly MeshFilter _filter;
+        private readonly MeshRenderer _renderer;
         private readonly List<SurfaceContour> _contours = new();
 
         private sealed class SurfaceContour
@@ -56,10 +58,11 @@ namespace Undergrid.Expedition
         {
             _mesh = new Mesh { name = "Asteroid cells" };
             _collider = root.AddComponent<PolygonCollider2D>();
-            root.AddComponent<MeshFilter>().sharedMesh = _mesh;
-            var renderer = root.AddComponent<MeshRenderer>();
-            renderer.sharedMaterial = material;
-            renderer.sortingOrder = 0;
+            _filter = root.AddComponent<MeshFilter>();
+            _filter.sharedMesh = _mesh;
+            _renderer = root.AddComponent<MeshRenderer>();
+            _renderer.sharedMaterial = material;
+            _renderer.sortingOrder = 0;
         }
 
         internal static RockCell Pick(Asteroid body, Vector2 local)
@@ -128,11 +131,6 @@ namespace Undergrid.Expedition
             {
                 bool aligned = data.z > 0.5f || (layout.Extent == 0 && diameter == layout.Scale);
                 int start = vertices.Count;
-                vertices.Add(center);
-                colors.Add(tint);
-                shell.Add(data);
-                centers.Add(center);
-                faces.Add(Vector2.zero);
                 for (int i = 0; i < Corners.Length; i++)
                 {
                     Vector2Int corner = Corners[i];
@@ -142,9 +140,13 @@ namespace Undergrid.Expedition
                     shell.Add(data);
                     centers.Add(center);
                     faces.Add(face);
+                }
+                // Атрибуты грани линейны, поэтому центральная вершина не нужна.
+                for (int i = 1; i < Corners.Length - 1; i++)
+                {
                     triangles.Add(start);
-                    triangles.Add(start + 1 + i);
-                    triangles.Add(start + 1 + (i + 1) % Corners.Length);
+                    triangles.Add(start + i);
+                    triangles.Add(start + i + 1);
                 }
             }
 
@@ -165,7 +167,9 @@ namespace Undergrid.Expedition
                 foreach (var slot in slots)
                 {
                     if (slot.Value.ExtraSlots == null && slot.Value.Diameter >= layout.Scale * 0.99f) continue;
-                    AddFace(HexLayout.KeyCenter(slot.Key), layout.Center(slot.Key), layout.Scale,
+                    Vector2 center = layout.Center(slot.Key);
+                    if (layout.Extent == 0 && CoversBacking(slot.Value, center, layout.Scale)) continue;
+                    AddFace(HexLayout.KeyCenter(slot.Key), center, layout.Scale,
                         new Color32(0, 0, 0, 255), new Vector4(0, 0, 1, 0.5f));
                 }
 
@@ -216,6 +220,16 @@ namespace Undergrid.Expedition
             _mesh.SetUVs(2, faces);
             _mesh.SetTriangles(triangles, 0, true);
             UpdateOutlines(edges, layout);
+            exposed.Clear();
+        }
+
+        private static bool CoversBacking(RockCell cell, Vector2 center, float pitch)
+        {
+            Vector2 offset = center - cell.Center;
+            float margin = (cell.Diameter - pitch) * HexLayout.HalfWidth - 0.0001f;
+            return Mathf.Abs(offset.x) <= margin &&
+                Mathf.Abs(offset.x * 0.5f + offset.y * 0.8660254f) <= margin &&
+                Mathf.Abs(offset.x * 0.5f - offset.y * 0.8660254f) <= margin;
         }
 
         private void UpdateOutlines(Dictionary<Vector2Int, Vector2Int> edges, HexLayout layout)
@@ -270,7 +284,18 @@ namespace Undergrid.Expedition
             return Vector2.Dot(up, outward) >= 0 ? up : -up;
         }
 
-        internal void Release() => Object.Destroy(_mesh);
+        internal void SetVisible(bool visible) => _renderer.enabled = visible;
+
+        internal void Release()
+        {
+            if (_renderer) _renderer.enabled = false;
+            if (_collider) _collider.enabled = false;
+            if (_filter) _filter.sharedMesh = null;
+            Object.Destroy(_renderer);
+            Object.Destroy(_filter);
+            Object.Destroy(_collider);
+            Object.Destroy(_mesh);
+        }
     }
 
     /// <summary>Хранит отдельный геологический блок, его размер и положение внутри физического тела.</summary>

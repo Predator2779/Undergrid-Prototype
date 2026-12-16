@@ -152,13 +152,13 @@ namespace Undergrid.Expedition
                     foreach (Asteroid body in _field.Bodies)
                     {
                         if (body.Kind != CelestialKind.Crystalloid || body.IsDebris || body.IsFragment) continue;
-                        float distance = (body.Body.position - _port.Dock).sqrMagnitude;
+                        float distance = (_field.PositionOf(body) - _port.Dock).sqrMagnitude;
                         if (distance >= nearest) continue;
                         nearest = distance;
                         _surveyTarget = body;
                     }
                 }
-                return _surveyTarget ? _surveyTarget.Body.worldCenterOfMass : null;
+                return _surveyTarget ? _field.PositionOf(_surveyTarget) : null;
             }
         }
 

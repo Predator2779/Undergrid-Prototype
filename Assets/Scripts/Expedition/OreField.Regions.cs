@@ -15,7 +15,32 @@ namespace Undergrid.Expedition
         private readonly List<(Vector2 point, float extent, int cells, float pitch, CelestialKind kind)> _landmarks = new();
         private RunArchive.WorldOptions _world;
         private int _regionsPerAxis;
-        private float _regionSize, _lastOriginUpdate;
+        private float _regionSize;
+        private int _landmarkMask;
+        private IEnumerator<RegionRock> _regionWork;
+        private int _buildingRegion = -1, _regionBuilt;
+        private const int GeologyPerFrame = 2;
+        private const double GeologyMilliseconds = 2.2;
+
+        private readonly struct RegionRock
+        {
+            internal readonly Vector2 Point;
+            internal readonly int Cells, Index;
+            internal readonly float Pitch;
+            internal readonly CelestialKind Kind;
+            internal readonly bool Debris, Tunnels;
+
+            internal RegionRock(Vector2 point, int cells, int index, float pitch, CelestialKind kind, bool debris, bool tunnels)
+            {
+                Point = point;
+                Cells = cells;
+                Index = index;
+                Pitch = pitch;
+                Kind = kind;
+                Debris = debris;
+                Tunnels = tunnels;
+            }
+        }
 
         internal int[] CaptureRegions()
         {
@@ -28,6 +53,11 @@ namespace Undergrid.Expedition
 
         internal void RestoreRegions(int[] regions)
         {
+            _regionWork?.Dispose();
+            _regionWork = null;
+            _buildingRegion = -1;
+            _regionBuilt = 0;
+            _nearRegions.Clear();
             _exploredRegions.Clear();
             if (_world.Streamed && regions != null)
                 foreach (int id in regions)
@@ -57,15 +87,41 @@ namespace Undergrid.Expedition
             }
         }
 
-        private void GenerateLandmarks()
+        private const int TrainingCrystalloid = 3;
+
+        private void GenerateInitialLandmarks() => BuildLandmark(TrainingCrystalloid, Vector2.zero);
+
+        internal int[] CaptureLandmarks() => _world.Streamed ? new[] { _landmarkMask } : null;
+
+        internal void RestoreLandmarks(int[] data)
         {
-            for (int i = 0; i < _landmarks.Count; i++)
+            // До отложенной генерации все ориентиры уже были перечислены в снимке тел.
+            _landmarkMask = data is { Length: 1 } ? data[0] : -1;
+        }
+
+        private bool GenerateNearbyLandmark()
+        {
+            for (int i = TrainingCrystalloid + 1; i < _landmarks.Count; i++)
             {
+                if ((_landmarkMask & (1 << i)) != 0) continue;
                 var body = _landmarks[i];
-                if (body.cells == 0) continue;
-                GenerateRock(body.point, body.cells, i + 1, body.pitch, body.kind,
-                    tunnels: body.kind == CelestialKind.AlienBase);
+                float range = RegionLoadDistance + body.extent;
+                Vector2 observerOffset = SectorWrap.Nearest(body.point, _observer, _sectorRadius) - _observer;
+                Vector2 carrierOffset = SectorWrap.Nearest(body.point, _carrier, _sectorRadius) - _carrier;
+                if (observerOffset.sqrMagnitude >= range * range && carrierOffset.sqrMagnitude >= range * range) continue;
+                BuildLandmark(i, _observer);
+                return true;
             }
+            return false;
+        }
+
+        private void BuildLandmark(int index, Vector2 reference)
+        {
+            var body = _landmarks[index];
+            GenerateRock(SectorWrap.Nearest(body.point, reference, _sectorRadius), body.cells,
+                index + 1, body.pitch, body.kind, tunnels: body.kind == CelestialKind.AlienBase);
+            _bodies[^1].SetFieldActive(false);
+            _landmarkMask |= 1 << index;
         }
 
         private void PopulateNearbyRegions(Vector2 observer, Vector2 carrier)
@@ -74,13 +130,64 @@ namespace Undergrid.Expedition
             CollectRegions(observer);
             if ((carrier - observer).sqrMagnitude > 1f) CollectRegions(carrier);
             _nearRegions.Sort((a, b) => a.distance.CompareTo(b.distance));
+        }
+
+        internal int[] CaptureRegionProgress() => _buildingRegion < 0 ? null : new[] { _buildingRegion, _regionBuilt };
+
+        internal void RestoreRegionProgress(int[] progress)
+        {
+            if (!_world.Streamed || progress == null || progress.Length != 2 || progress[0] < 0 ||
+                progress[0] >= _regionsPerAxis * _regionsPerAxis || progress[1] < 0 || _exploredRegions.Contains(progress[0])) return;
+
+            _buildingRegion = progress[0];
+            _regionBuilt = progress[1];
+        }
+
+        internal void PumpRegions()
+        {
+            if (!_world.Streamed || GenerateNearbyLandmark()) return;
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
             int generated = 0;
-            foreach (var region in _nearRegions)
+            while (generated < GeologyPerFrame)
             {
-                if (!_exploredRegions.Add(region.id)) continue;
-                GenerateRegion(region.id, observer);
-                // Дорогая геометрия дальних участков готовится несколькими порциями.
-                if (++generated >= 3) break;
+                if (_buildingRegion < 0)
+                {
+                    if (_nearRegions.Count == 0) return;
+                    foreach (var region in _nearRegions)
+                    {
+                        if (_exploredRegions.Contains(region.id)) continue;
+                        _buildingRegion = region.id;
+                        break;
+                    }
+                    if (_buildingRegion < 0) return;
+                }
+
+                if (_regionWork == null)
+                {
+                    _regionWork = PlanRegion(_buildingRegion).GetEnumerator();
+                    for (int skipped = 0; skipped < _regionBuilt && _regionWork.MoveNext(); skipped++) { }
+                }
+
+                if (_regionWork.MoveNext())
+                {
+                    RegionRock rock = _regionWork.Current;
+                    GenerateRock(SectorWrap.Nearest(rock.Point, _observer, _sectorRadius), rock.Cells,
+                        rock.Index, rock.Pitch, rock.Kind, rock.Debris, rock.Tunnels);
+                    _bodies[^1].SetFieldActive(false);
+                    _regionBuilt++;
+                    generated++;
+                }
+                else
+                {
+                    _exploredRegions.Add(_buildingRegion);
+                    _regionWork.Dispose();
+                    _regionWork = null;
+                    _buildingRegion = -1;
+                    _regionBuilt = 0;
+                }
+
+                if ((System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000d /
+                    System.Diagnostics.Stopwatch.Frequency >= GeologyMilliseconds) return;
             }
         }
 
@@ -109,9 +216,9 @@ namespace Undergrid.Expedition
 
         private int WrapIndex(int value) => (value % _regionsPerAxis + _regionsPerAxis) % _regionsPerAxis;
 
-        private void GenerateRegion(int id, Vector2 reference)
+        private IEnumerable<RegionRock> PlanRegion(int id)
         {
-            if (_world.density <= 0f) return;
+            if (_world.density <= 0f) yield break;
             Vector2 low = RegionMin(id % _regionsPerAxis, id / _regionsPerAxis);
             var random = new System.Random(unchecked(_seed * 397 ^ id * 73856093));
             var placements = new List<(Vector2 point, float extent)>();
@@ -147,8 +254,7 @@ namespace Undergrid.Expedition
                         candidate.y < low.y + padding || candidate.y > low.y + _regionSize - padding) continue;
                     if (!SpaceAvailable(candidate, extent, placements)) continue;
                     placements.Add((candidate, extent));
-                    GenerateRock(SectorWrap.Nearest(candidate, reference, _sectorRadius), cells,
-                        100 + id * 1024 + i, pitch, kind, debris, tunnels);
+                    yield return new RegionRock(candidate, cells, 100 + id * 1024 + i, pitch, kind, debris, tunnels);
                     break;
                 }
             }
@@ -185,20 +291,6 @@ namespace Undergrid.Expedition
             body.Body.linearVelocity = direction * Range(random, limit * 0.30f, limit);
             body.Body.angularVelocity = Range(random, _world.spinSpeed * 0.15f, _world.spinSpeed) *
                 (random.Next(2) == 0 ? 1f : -1f) * (index == 0 ? 0.35f : 1f);
-        }
-
-        private void AdvanceDistantBody(Asteroid rock, float elapsed, Vector2 observer)
-        {
-            Rigidbody2D body = rock.Body;
-            Vector2 velocity = rock.DriftVelocity;
-            if (velocity.sqrMagnitude > 0.000001f)
-                SectorWrap.Move(body, SectorWrap.Nearest(body.position + velocity * elapsed, observer, _sectorRadius));
-            float spin = rock.DriftSpin;
-            if (Mathf.Abs(spin) > 0.00001f)
-            {
-                body.rotation = Mathf.Repeat(body.rotation + spin * elapsed, 360f);
-                body.transform.rotation = Quaternion.Euler(0, 0, body.rotation);
-            }
         }
 
         private static Vector2 Direction(float angle) => new(Mathf.Cos(angle), Mathf.Sin(angle));
