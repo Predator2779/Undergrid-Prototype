@@ -6,9 +6,13 @@ Undergrid — 2D-игра про космического старателя. С
 
 ## Браузерная сборка
 
-1. В GitHub откройте **Settings → Pages** и выберите **GitHub Actions** в поле **Source**.
-2. В **Settings → Secrets and variables → Actions** добавьте секреты Unity. Для Personal это `UNITY_LICENSE`, `UNITY_EMAIL` и `UNITY_PASSWORD`. Для Pro используется `UNITY_SERIAL` вместо `UNITY_LICENSE`. [Инструкция GameCI по активации](https://game.ci/docs/github/activation/)
-3. В **Actions → WebGL demo** нажмите **Run workflow** для первой публикации. После этого каждый push в `main` будет собирать и публиковать демо по [постоянному адресу GitHub Pages](https://predator2779.github.io/Undergrid-Prototype/). Откройте или обновите страницу после успешной публикации. Браузер хранит сохранение для этого адреса.
+Соберите игру в Unity 6000.0.33f1 через **File → Build Profiles → Web → Build**. Затем из корня проекта передайте скрипту папку, в которой Unity создала `index.html`.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Tools\Publish-WebGL.ps1 -BuildPath 'C:\Builds\Undergrid-WebGL'
+```
+
+Скрипт отправит готовую сборку в ветку `gh-pages`. GitHub Pages автоматически опубликует её по [постоянному адресу демо](https://predator2779.github.io/Undergrid-Prototype/). Ход публикации виден в [GitHub Actions](https://github.com/Predator2779/Undergrid-Prototype/actions). Чтобы загрузить новую версию, обновите страницу после завершения публикации. Сохранение привязано к адресу демо.
 
 Для локальной проверки добавьте **Web Build Support** к Unity 6000.0.33f1 в Unity Hub. В Unity выберите **File → Build Profiles → Web → Switch Platform → Build And Run**.
 
