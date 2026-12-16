@@ -12,6 +12,8 @@ Undergrid — 2D-игра про космического старателя. С
 
 Для локальной проверки добавьте **Web Build Support** к Unity 6000.0.33f1 в Unity Hub. В Unity выберите **File → Build Profiles → Web → Switch Platform → Build And Run**.
 
+Если на Windows Unity Linker выдаёт `Illegal byte sequence` при сборке, используйте копию проекта в папке с латинским путём, например `C:\Work\Undergrid-Prototype`. [Описание сбоя Rider](https://rider-support.jetbrains.com/hc/en-us/community/posts/15611036865042-UNITY-BUG-BECAUSE-OF-RIDER-String-conversion-error-Illegal-byte-sequence-encounted-in-the-input)
+
 ## Первый рейс
 
 Откройте проект в Unity 6000.0.33f1 и запустите `Assets/Scenes/MainMenu.unity`. Сцена `SampleScene` содержит исходный эксперимент с гексами. В главном меню начните стандартный рейс или настройте seed, ширину сектора, размеры и плотность астероидов, скопления, руду и скорость движения тел. **Продолжить** загружает последний сохранённый рейс. **Esc** открывает паузу с настройками громкости, сохранением и перезапуском.

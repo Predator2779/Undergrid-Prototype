@@ -21,7 +21,6 @@ namespace Undergrid.Expedition
         private static readonly string[] Places = { "Ранец", "Трюм", "Склад" };
         private readonly GameObject _canvas;
         private readonly RectTransform _panel;
-        private readonly Font _font;
         private readonly Text _heading;
         private readonly Text _subtitle;
         private readonly Sprite _cardShape;
@@ -47,7 +46,6 @@ namespace Undergrid.Expedition
         internal StationMenu(Transform station, UnityAction confirmed)
         {
             _confirmed = confirmed;
-            _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             _cardShape = CreateCardShape();
             _oreIcon = CreateOreIcon();
             _canvas = new GameObject("Терминал · интерфейс", typeof(RectTransform), typeof(Canvas),
@@ -504,11 +502,10 @@ private void DrawGear()
             TextAnchor align = TextAnchor.MiddleLeft, bool bold = false)
         {
             var component = Place(parent, value, area).gameObject.AddComponent<Text>();
-            component.font = _font;
+            component.font = bold ? InterfaceFont.Bold : InterfaceFont.Regular;
             component.fontSize = size;
             component.alignment = align;
             component.color = tint;
-            component.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
             component.text = value;
             component.resizeTextForBestFit = true;
             component.resizeTextMinSize = 10;

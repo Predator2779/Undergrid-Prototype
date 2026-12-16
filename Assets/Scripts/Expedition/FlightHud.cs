@@ -7,7 +7,8 @@ namespace Undergrid.Expedition
     public sealed class FlightHud : MonoBehaviour
     {
         private FirstFlight _flight;
-        private GUIStyle _body, _large, _center, _small, _right;
+        private GUIStyle _body, _large, _center, _small, _right, _objective;
+        private readonly GUIContent _objectiveText = new();
         private Rect _lastBeacon;
         private static readonly Color Ink = new(0.026f, 0.045f, 0.071f, 0.91f);
         private static readonly Color Mint = new(0.48f, 0.95f, 0.82f);
@@ -21,11 +22,12 @@ namespace Undergrid.Expedition
         private void OnGUI()
         {
             if (_flight.MenuOpen || _flight.Port.IsOpen || Event.current.type != EventType.Repaint) return;
-            _body ??= new GUIStyle(GUI.skin.label) { fontSize = 14, alignment = TextAnchor.MiddleLeft };
-            _large ??= new GUIStyle(_body) { fontSize = 24, fontStyle = FontStyle.Bold };
+            _body ??= new GUIStyle(GUI.skin.label) { font = InterfaceFont.Regular, fontSize = 14, alignment = TextAnchor.MiddleLeft };
+            _large ??= new GUIStyle(_body) { font = InterfaceFont.Bold, fontSize = 24 };
             _center ??= new GUIStyle(_body) { alignment = TextAnchor.MiddleCenter };
             _small ??= new GUIStyle(_body) { fontSize = 12 };
             _right ??= new GUIStyle(_small) { alignment = TextAnchor.MiddleRight };
+            _objective ??= new GUIStyle(_small) { wordWrap = true };
 
             Matrix4x4 matrix = GUI.matrix;
             Color color = GUI.color;
@@ -86,10 +88,13 @@ namespace Undergrid.Expedition
             y += 27;
             foreach (string job in _flight.HudObjectives())
             {
-                Fill(new Rect(18, y, 246, 23), Ink);
+                _objectiveText.text = job;
+                int rowHeight = Mathf.Max(23, Mathf.CeilToInt(_objective.CalcHeight(_objectiveText, 208)) + 4);
+                Fill(new Rect(18, y, 246, rowHeight), Ink);
                 Fill(new Rect(31, y + 10, 4, 4), Mint);
-                Text(new Rect(42, y, 208, 21), job, Dim, _small);
-                y += 24;
+                GUI.color = Dim;
+                GUI.Label(new Rect(42, y, 208, rowHeight), _objectiveText, _objective);
+                y += rowHeight + 1;
             }
         }
 

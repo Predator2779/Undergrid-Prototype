@@ -20,7 +20,6 @@ namespace Undergrid.Expedition
 
         private readonly GameObject _canvas;
         private readonly RectTransform _panel;
-        private readonly Font _font;
         private readonly Func<bool> _save;
         private readonly bool _titleScene;
         private enum WorldPage { Map, Minerals, Motion, Structures }
@@ -52,7 +51,6 @@ namespace Undergrid.Expedition
         {
             _save = save;
             _titleScene = save == null;
-            _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             if (!UnityEngine.Object.FindFirstObjectByType<EventSystem>(FindObjectsInactive.Include))
             {
                 var events = new GameObject("Ввод интерфейса", typeof(EventSystem), typeof(StandaloneInputModule));
@@ -153,7 +151,7 @@ namespace Undergrid.Expedition
             layout.childControlHeight = true;
             layout.childForceExpandHeight = false;
             layout.childForceExpandWidth = true;
-            Label(_titleScene ? "UNDERGRID" : "ЭКСПЕДИЦИЯ", _titleScene ? 38 : 28, Accent, 42);
+            Label(_titleScene ? "UNDERGRID" : "ЭКСПЕДИЦИЯ", _titleScene ? 38 : 28, Accent, _titleScene ? 56 : 42);
 
             if (RunArchive.Launching)
             {
@@ -466,7 +464,7 @@ namespace Undergrid.Expedition
             obj.transform.SetParent(parent, false);
             var label = obj.GetComponent<Text>();
             label.text = value;
-            label.font = _font;
+            label.font = InterfaceFont.Regular;
             label.fontSize = size;
             label.alignment = align;
             label.color = tint;
