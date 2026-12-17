@@ -93,7 +93,7 @@ namespace Undergrid.Expedition
             view.sprite = Nugget();
             view.color = Color.Lerp(color, new Color(1f, 0.95f, 0.81f), 0.32f);
             Bounds bounds = view.sprite.bounds;
-            float size = Mathf.Max(0.12f, scale.x * 0.83f);
+            float size = Mathf.Max(0.085f, scale.x * 0.36f);
             Vector2 forward = (miner - center).normalized;
             view.transform.position = center + forward * Mathf.Max(0.09f, scale.x * 0.45f);
             view.transform.localScale = Vector3.one * size;
