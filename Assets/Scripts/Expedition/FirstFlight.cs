@@ -505,7 +505,7 @@ namespace Undergrid.Expedition
             _cable.Draw();
             if (!_running) return;
             _cabin.Draw();
-            _effects.DrawCarrierJets(_ship, _carrierThrust, _shipTurnRate / _turnSpeed, _boost);
+            _effects.DrawCarrierJets(_ship, _shipSprite, _carrierThrust, _shipTurnRate / _turnSpeed, _boost);
             if (MenuOpen)
             {
                 _sky.Follow(_camera);

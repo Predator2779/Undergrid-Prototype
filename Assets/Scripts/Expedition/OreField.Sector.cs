@@ -9,6 +9,16 @@ namespace Undergrid.Expedition
 
     public sealed partial class OreField
     {
+        private const float OriginalPlanetoidPitch = 0.78f;
+
+        private float LandmarkPitch(bool alien, int index)
+        {
+            uint hash = unchecked((uint)(_seed * 397 ^ index * 73856093));
+            hash = unchecked((hash ^ (hash >> 13)) * 1274126177u);
+            float variation = (hash >> 29) / 7f;
+            return alien ? Mathf.Lerp(0.53f, 0.63f, variation) : Mathf.Lerp(0.61f, 0.66f, variation);
+        }
+
         private void GenerateBelt(int count)
         {
             if (count <= 0) return;
@@ -40,9 +50,13 @@ namespace Undergrid.Expedition
                     kind == CelestialKind.AlienBase ? random.Next(27, 38) :
                     debris ? random.Next(1, 4) : introduction == 3 ? random.Next(14, 21) :
                     random.NextDouble() < 0.16 ? random.Next(27, 49) : random.Next(5, 23);
-                float pitch = kind == CelestialKind.Planetoid ? 0.78f :
-                    kind == CelestialKind.AlienBase ? 0.59f :
-                    debris ? Mathf.Lerp(0.13f, 0.39f, (float)random.NextDouble()) : ScaleFor(i + 1);
+                bool alien = kind == CelestialKind.AlienBase;
+                float pitch = debris && !special ? Mathf.Lerp(0.13f, 0.39f, (float)random.NextDouble()) : ScaleFor(i + 1);
+                if (special)
+                {
+                    pitch = LandmarkPitch(alien, i);
+                    size = Mathf.RoundToInt(size * (alien ? 0.59f : OriginalPlanetoidPitch) / pitch);
+                }
                 bool tunnels = kind == CelestialKind.AlienBase ||
                     !debris && kind == CelestialKind.Asteroid && size >= 10 && (introduction == 3 || random.Next(100) < options.tunnelPercent);
                 float extent = size * pitch * (special ? 1f : 1.16f);

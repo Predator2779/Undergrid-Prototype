@@ -79,7 +79,9 @@ namespace Undergrid.Expedition
             {
                 bool alien = i == planets;
                 int cells = alien ? random.Next(27, 38) : random.Next(53, 69);
-                float pitch = alien ? 0.59f : 0.78f;
+                float originalPitch = alien ? 0.59f : OriginalPlanetoidPitch;
+                float pitch = LandmarkPitch(alien, i);
+                cells = Mathf.RoundToInt(cells * originalPitch / pitch);
                 float angle = phase + 2f * Mathf.PI * i / (planets + 1);
                 Vector2 point = Direction(angle) * (_sectorRadius * Range(random, 0.48f, 0.73f));
                 _landmarks.Add((point, cells * pitch * 1.15f, cells, pitch,

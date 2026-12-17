@@ -9,19 +9,21 @@ namespace Undergrid.Expedition
     {
         private readonly struct PackingTier
         {
-            internal readonly float Size;
+            internal readonly float Minimum;
+            internal readonly float Maximum;
             internal readonly float Chance;
             internal readonly (int q, int r)[] Footprint;
 
-            internal PackingTier(float size, float chance)
+            internal PackingTier(float minimum, float maximum, float chance)
             {
-                Size = size;
+                Minimum = minimum;
+                Maximum = maximum;
                 Chance = chance;
-                int reach = Mathf.CeilToInt((size + 1) * 0.67f);
+                int reach = Mathf.CeilToInt((maximum + 1) * 0.67f);
                 var tiles = new List<(int q, int r)>();
                 for (int q = -reach; q <= reach; q++)
                 for (int r = -reach; r <= reach; r++)
-                    if (HexSeparation(q, r) < size + 1)
+                    if (HexSeparation(q, r) < maximum + 1)
                         tiles.Add((q, r));
                 Footprint = tiles.ToArray();
             }
@@ -29,17 +31,20 @@ namespace Undergrid.Expedition
 
         private static readonly PackingTier[] PackingTiers =
         {
-            new(5.65f, 0.010f),
-            new(3.42f, 0.035f),
-            new(2.25f, 0.085f)
+            new(4.55f, 5.65f, 0.006f),
+            new(3.50f, 4.50f, 0.014f),
+            new(2.70f, 3.45f, 0.027f),
+            new(2.02f, 2.65f, 0.052f),
+            new(1.45f, 1.98f, 0.070f)
         };
 
         private static readonly PackingTier[] StandardTiers =
         {
-            new(4.82f, 0.0015f),
-            new(3.21f, 0.008f),
-            new(2.48f, 0.026f),
-            new(1.84f, 0.040f)
+            new(3.65f, 4.82f, 0.0015f),
+            new(2.80f, 3.60f, 0.006f),
+            new(2.22f, 2.75f, 0.016f),
+            new(1.70f, 2.18f, 0.031f),
+            new(1.20f, 1.65f, 0.040f)
         };
 
         private void PackHexes(Asteroid body, Dictionary<(int q, int r), (ElementDefinition material, bool fracture)> terrain,
@@ -57,19 +62,17 @@ namespace Undergrid.Expedition
             int bigLimit = Mathf.Clamp(Mathf.RoundToInt(6f * radius * radius / (68f * 68f)), 1, 25);
             foreach (PackingTier tier in crystalline ? PackingTiers : StandardTiers)
             {
-                if (tier.Size > radius) continue;
+                if (tier.Maximum > radius) continue;
                 foreach (var key in candidates)
                 {
-                    if (!crystalline && tier.Size > 4f && big >= bigLimit) break;
+                    if (!crystalline && tier.Maximum > 4f && big >= bigLimit) break;
                     if (body.Slots.ContainsKey(key) || random.NextDouble() >= tier.Chance * body.Layout.Variation ||
                         !CanPlace(body, terrain, key, tier)) continue;
 
-                    // Размер гуляет внутри того же слоя решётки, для которого рассчитана опора.
-                    float minimum = Mathf.Floor(tier.Size) + 0.05f;
-                    float size = Mathf.Lerp(minimum, tier.Size, (float)random.NextDouble());
-                    if (!crystalline) size = Mathf.Round(size * 20f) / 20f;
+                    float size = Mathf.Lerp(tier.Minimum, tier.Maximum, (float)random.NextDouble());
+                    size = Mathf.Clamp(Mathf.Round(size * 20f) / 20f, tier.Minimum, tier.Maximum);
                     float diameter = pitch * size;
-                    if (tier.Size > 4f) big++;
+                    if (tier.Maximum > 4f) big++;
                     RockCell block = AddCell(body, key.q, key.r, terrain[key].material, diameter: diameter);
                     foreach (var offset in tier.Footprint)
                     {
@@ -85,8 +88,9 @@ namespace Undergrid.Expedition
                 var material = pair.Value.material;
                 if (!body.Slots.TryGetValue(key, out RockCell large))
                 {
-                    float size = !crystalline && !pair.Value.fracture && random.NextDouble() < 0.33
-                        ? random.Next(15, 20) / 20f : 1f;
+                    // Мелкий блок остаётся основным размером, промежуточные дают неровный рельеф.
+                    float size = pair.Value.fracture || random.NextDouble() < 0.62
+                        ? 1f : random.Next(13, 20) / 20f;
                     AddCell(body, key.q, key.r, material, pair.Value.fracture, pitch * size);
                     continue;
                 }
