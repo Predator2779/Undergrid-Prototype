@@ -39,7 +39,9 @@ namespace Undergrid.Expedition
                     if (body.Slots.ContainsKey(adjacent) && _cutVisited.Add(adjacent)) _cutQueue.Add(adjacent);
                 }
             }
-            return false;
+            if (body.Slots.Count < searchBudget) return false;
+            body.Connectivity ??= new ChunkConnectivity(body.Slots.Keys);
+            return body.Connectivity.Connected(_cutBoundary);
 
             void FindNeighbors((int q, int r) key)
             {

@@ -20,6 +20,8 @@ namespace Undergrid.Expedition
         private readonly float _extraReach;
         private Rigidbody2D _support;
         private Collider2D _ignoredSurface;
+        private readonly System.Collections.Generic.List<Collider2D> _ignoredChunks = new();
+        private readonly System.Collections.Generic.List<Collider2D> _attached = new();
         private Vector2 _localCenter;
         private Vector2 _startLocal;
         private float _localAngle;
@@ -143,8 +145,24 @@ namespace Undergrid.Expedition
             IsParked = IsLanding = false;
 
             // Управляемый контакт не даёт решателю физики вытолкнуть корабль с опоры в момент фиксации.
+            if (support.TryGetComponent<Asteroid>(out var asteroid) && asteroid.Geometry?.IsSectioned == true)
+            {
+                IgnoreChunks();
+                return;
+            }
             _ignoredSurface = surface;
             if (_ignoredSurface) Physics2D.IgnoreCollision(_hull, _ignoredSurface);
+        }
+
+        private void IgnoreChunks()
+        {
+            _support.GetComponents(_attached);
+            foreach (var chunk in _attached)
+            {
+                if (!chunk.enabled || Physics2D.GetIgnoreCollision(_hull, chunk)) continue;
+                Physics2D.IgnoreCollision(_hull, chunk);
+                if (!_ignoredChunks.Contains(chunk)) _ignoredChunks.Add(chunk);
+            }
         }
 
         internal void Follow()
@@ -156,6 +174,7 @@ namespace Undergrid.Expedition
                 return;
             }
 
+            if (!_ignoredSurface && _support != _station) IgnoreChunks();
             float phase = 1;
             if (IsLanding)
             {
@@ -188,6 +207,9 @@ namespace Undergrid.Expedition
         {
             if (_hull && _ignoredSurface) Physics2D.IgnoreCollision(_hull, _ignoredSurface, false);
             _ignoredSurface = null;
+            foreach (var chunk in _ignoredChunks)
+                if (chunk && _hull) Physics2D.IgnoreCollision(_hull, chunk, false);
+            _ignoredChunks.Clear();
         }
 
         private static Vector2 Rotate(Vector2 direction, float degrees) =>

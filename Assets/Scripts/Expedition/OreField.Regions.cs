@@ -54,6 +54,7 @@ namespace Undergrid.Expedition
 
         internal void RestoreRegions(int[] regions)
         {
+            CancelGeneration();
             _regionWork?.Dispose();
             _regionWork = null;
             _buildingRegion = -1;
@@ -104,7 +105,7 @@ namespace Undergrid.Expedition
             _landmarkMask = data is { Length: 1 } ? data[0] : -1;
         }
 
-        private bool GenerateNearbyLandmark()
+        private void GenerateNearbyLandmark()
         {
             for (int i = TrainingCrystalloid + 1; i < _landmarks.Count; i++)
             {
@@ -114,10 +115,12 @@ namespace Undergrid.Expedition
                 Vector2 observerOffset = SectorWrap.Nearest(body.point, _observer, _sectorRadius) - _observer;
                 Vector2 carrierOffset = SectorWrap.Nearest(body.point, _carrier, _sectorRadius) - _carrier;
                 if (observerOffset.sqrMagnitude >= range * range && carrierOffset.sqrMagnitude >= range * range) continue;
-                BuildLandmark(i, _observer);
-                return true;
+                _scanDeposits = true;
+                _deposits.Add(new RunArchive.Deposit { point = body.point, cells = body.cells, index = i + 1,
+                    pitch = body.pitch, kind = (int)body.kind, tunnels = body.kind == CelestialKind.AlienBase });
+                _landmarkMask |= 1 << i;
+                return;
             }
-            return false;
         }
 
         private void BuildLandmark(int index, Vector2 reference)
@@ -131,6 +134,7 @@ namespace Undergrid.Expedition
 
         private void PopulateNearbyRegions(Vector2 observer, Vector2 carrier)
         {
+            _scanDeposits = true;
             _nearRegions.Clear();
             CollectRegions(observer);
             if ((carrier - observer).sqrMagnitude > 1f) CollectRegions(carrier);
@@ -148,13 +152,85 @@ namespace Undergrid.Expedition
             _regionBuilt = progress[1];
         }
 
+        private readonly List<RunArchive.Deposit> _deposits = new();
+        private bool _scanDeposits = true;
+        private RunArchive.Deposit _current;
+        private IEnumerator<int> _generation;
+        private Asteroid _buildingBody;
+
+        // До завершения всех стадий сохраняется только рецепт. При загрузке повторяем его с начала.
+        internal List<RunArchive.Deposit> CaptureDeposits() => new(_deposits);
+        internal void RestoreDeposits(List<RunArchive.Deposit> deposits)
+        {
+            _scanDeposits = true;
+            _deposits.Clear();
+            if (deposits != null) _deposits.AddRange(deposits);
+        }
+
+        private void CancelGeneration()
+        {
+            _generation?.Dispose();
+            _generation = null;
+            if (_buildingBody) Destroy(_buildingBody.gameObject);
+            _buildingBody = null;
+        }
+
+        private void OnDestroy()
+        {
+            CancelGeneration();
+            _regionWork?.Dispose();
+        }
+
+        private void SelectDeposit()
+        {
+            if (!_scanDeposits) return;
+            float best = Mathf.Max(RegionLoadDistance, _viewHalfSize.magnitude + 50f);
+            _current = null;
+            foreach (var candidate in _deposits)
+            {
+                float distance = Mathf.Min(
+                    (SectorWrap.Nearest(candidate.point, _observer, _sectorRadius) - _observer).magnitude,
+                    (SectorWrap.Nearest(candidate.point, _carrier, _sectorRadius) - _carrier).magnitude)
+                    - candidate.cells * candidate.pitch * 1.15f;
+                if (distance >= best) continue;
+                best = distance;
+                _current = candidate;
+            }
+            if (_current == null)
+            {
+                _scanDeposits = false;
+                return;
+            }
+            _generation = GenerateSteps(SectorWrap.Nearest(_current.point, _observer, _sectorRadius),
+                _current.cells, _current.index, _current.pitch, (CelestialKind)_current.kind,
+                _current.debris, _current.tunnels, true).GetEnumerator();
+        }
+
         internal void PumpRegions()
         {
-            if (!_world.Streamed || GenerateNearbyLandmark()) return;
+            Preload();
+            if (!_world.Streamed) return;
+            GenerateNearbyLandmark();
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
             int generated = 0;
-            while (generated < GeologyPerFrame)
+            int planned = 0;
+            while (generated < GeologyPerFrame && planned < 16)
             {
+                if (_generation == null) SelectDeposit();
+                if (_generation != null)
+                {
+                    if (!_generation.MoveNext())
+                    {
+                        _generation.Dispose();
+                        _generation = null;
+                        _deposits.Remove(_current);
+                        _bodies[^1].SetFieldActive(false);
+                        generated++;
+                    }
+                    else if (_generation.Current != 0) return;
+                    if (Elapsed(started) >= GeologyMilliseconds) return;
+                    continue;
+                }
                 if (_buildingRegion < 0)
                 {
                     if (_nearRegions.Count == 0) return;
@@ -176,11 +252,11 @@ namespace Undergrid.Expedition
                 if (_regionWork.MoveNext())
                 {
                     RegionRock rock = _regionWork.Current;
-                    GenerateRock(SectorWrap.Nearest(rock.Point, _observer, _sectorRadius), rock.Cells,
-                        rock.Index, rock.Pitch, rock.Kind, rock.Debris, rock.Tunnels);
-                    _bodies[^1].SetFieldActive(false);
+                    _scanDeposits = true;
+                    _deposits.Add(new RunArchive.Deposit { point = rock.Point, cells = rock.Cells, index = rock.Index,
+                        pitch = rock.Pitch, kind = (int)rock.Kind, debris = rock.Debris, tunnels = rock.Tunnels });
                     _regionBuilt++;
-                    generated++;
+                    planned++;
                 }
                 else
                 {
@@ -191,10 +267,12 @@ namespace Undergrid.Expedition
                     _regionBuilt = 0;
                 }
 
-                if ((System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000d /
-                    System.Diagnostics.Stopwatch.Frequency >= GeologyMilliseconds) return;
+                if (Elapsed(started) >= GeologyMilliseconds) return;
             }
         }
+
+        private static double Elapsed(long start) => (System.Diagnostics.Stopwatch.GetTimestamp() - start) *
+            1000d / System.Diagnostics.Stopwatch.Frequency;
 
         private void CollectRegions(Vector2 reference)
         {

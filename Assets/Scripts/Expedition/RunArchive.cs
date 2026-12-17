@@ -10,7 +10,7 @@ namespace Undergrid.Expedition
     /// <summary>Хранит параметры генерации и один снимок текущего мира между сессиями.</summary>
     internal static class RunArchive
     {
-        private const int Version = 7;
+        private const int Version = 8;
         internal const string TitleScene = "MainMenu";
         internal const string FlightScene = "Expedition";
         private static string PathName => Path.Combine(Application.persistentDataPath, "undergrid-run.gz");
@@ -86,6 +86,7 @@ namespace Undergrid.Expedition
             public int[] exploredTiles;
             public int[] regionProgress;
             public int[] deferredLandmarks;
+            public List<Deposit> deposits;
             public List<Stack> stacks;
             public List<Drop> drops;
             public int credits;
@@ -117,6 +118,16 @@ namespace Undergrid.Expedition
             public bool shipFlip;
         }
 
+        /// <summary>Параметры ещё не вскрытого тела. Геология восстанавливается по зерну мира и индексу.</summary>
+        [Serializable]
+        internal sealed class Deposit
+        {
+            public Vector2 point;
+            public int cells, index, kind;
+            public float pitch;
+            public bool debris, tunnels;
+        }
+
         [Serializable]
         internal sealed class Body
         {
@@ -125,6 +136,7 @@ namespace Undergrid.Expedition
             public int profile, layoutSeed, kind;
             public bool sample, fragment, debris, tunnels;
             public int[] cells, excavated, support, caves;
+            public bool compact;
             public float[] diameters;
             public float mass, inertia, radius, renderRadius, area;
             public Vector2 massCenter;

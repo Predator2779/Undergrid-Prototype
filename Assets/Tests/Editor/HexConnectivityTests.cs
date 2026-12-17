@@ -7,6 +7,38 @@ namespace Undergrid.Tests
     /// <summary>Проверяет разрыв перемычек и сохранение всех оставшихся клеток.</summary>
     public class HexConnectivityTests
     {
+        [TestCase(-4096, 4095, 31, true)]
+        [TestCase(4095, -4096, 0, false)]
+        [TestCase(-1, -1, 8, false)]
+        [TestCase(0, 0, 3, true)]
+        public void CompactCellPreservesGeometryAndOre(int q, int r, int material, bool fractured)
+        {
+            int code = PackedHex.Encode(q, r, material, fractured);
+            Assert.AreEqual((q, r), PackedHex.Key(code));
+            Assert.AreEqual(material, PackedHex.Material(code));
+            Assert.AreEqual(fractured, PackedHex.Fracture(code));
+        }
+
+        [Test]
+        public void ChunkFloodMatchesPartitionAfterCutsAcrossNegativeAndPositiveSeams()
+        {
+            var random = new System.Random(913);
+            var cells = (from q in Enumerable.Range(-17, 35)
+                         from r in Enumerable.Range(-17, 35)
+                         where random.Next(100) < 63 select (q, r)).ToList();
+            var graph = new ChunkConnectivity(cells);
+            for (int i = 0; i < 180; i++)
+            {
+                int index = random.Next(cells.Count);
+                graph.Remove(cells[index]);
+                cells.RemoveAt(index);
+                var groups = HexConnectivity.Partition(cells);
+                Assert.IsTrue(graph.Connected(groups[0]));
+                if (groups.Count > 1)
+                    Assert.IsFalse(graph.Connected(new[] { groups[0][0], groups[1][0] }));
+            }
+        }
+
         [Test]
         public void GapWithAlternateRouteLeavesOnePiece()
         {

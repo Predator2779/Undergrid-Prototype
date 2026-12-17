@@ -11,6 +11,7 @@ namespace Undergrid.Expedition
         private const float DetailKeepSeconds = 2.5f;
         private const float LargeDetailKeepSeconds = 9f;
         private const float LargeBodyRadius = 22f;
+        private const int SectionThreshold = 1200;
         private const int MeshBuildsPerRefresh = 3;
         private Vector2 _viewCenter, _viewRight, _viewUp, _viewHalfSize;
         private float _observerLead, _carrierLead;
@@ -34,6 +35,9 @@ namespace Undergrid.Expedition
             _simulation.Clear();
             _detailsNeeded.Clear();
             int packed = 0;
+            float preloadDistance = Mathf.Max(_viewHalfSize.magnitude + 35, 70);
+            float closest = float.PositiveInfinity;
+            _warming = null;
 
             foreach (Asteroid body in _bodies)
             {
@@ -45,14 +49,28 @@ namespace Undergrid.Expedition
                 bool near = observerDistance < Square(radius + CollisionMargin + _observerLead) ||
                     carrierDistance < Square(radius + CollisionMargin + _carrierLead) || inView;
 
-                if (!near)
+                float clearance = Mathf.Sqrt(Mathf.Min(observerDistance, carrierDistance)) - radius;
+                bool preload = (radius > LargeBodyRadius || body.Slots.Count >= SectionThreshold ||
+                    body.PackedGeology?.diameters?.Length >= SectionThreshold) && clearance < preloadDistance;
+                if (preload && body.PackedGeology != null && clearance < closest)
+                {
+                    closest = clearance;
+                    _warming = body;
+                }
+                if (!preload && body.Reading != null)
+                {
+                    body.Reading.Dispose();
+                    body.Reading = null;
+                    body.ForgetLiveCells();
+                }
+                if (!near || preload && body.PackedGeology != null && clearance > ImmediateRange)
                 {
                     body.SetFieldActive(false);
                     float keep = radius > LargeBodyRadius ? LargeDetailKeepSeconds : DetailKeepSeconds;
                     if (now - body.DormantSince > keep)
                     {
                         if (body.Geometry != null) body.ReleaseDetail();
-                        if (packed < 4 && body.PackedGeology == null && !body.IsContractSample)
+                        if (!preload && packed < 4 && body.PackedGeology == null && !body.IsContractSample)
                         {
                             PackGeology(body);
                             packed++;
@@ -79,7 +97,7 @@ namespace Undergrid.Expedition
             for (int i = 0; i < Mathf.Min(MeshBuildsPerRefresh, _detailsNeeded.Count); i++)
             {
                 Asteroid body = _detailsNeeded[i].rock;
-                bool large = body.RenderRadius > LargeBodyRadius;
+                bool large = body.RenderRadius > LargeBodyRadius || body.Slots.Count >= SectionThreshold;
                 if (large && i != 0) break;
                 Vector2 center = PositionOf(body, now);
                 Activate(body, center, now, !useViewport || InViewport(center, body.RenderRadius, viewportMargin));
@@ -108,6 +126,12 @@ namespace Undergrid.Expedition
             {
                 Vector2 focus = (_carrier - center).sqrMagnitude < (_observer - center).sqrMagnitude ? _carrier : _observer;
                 BuildGeometry(body, body.transform.InverseTransformPoint(focus));
+            }
+            if (body.Geometry.IsSectioned)
+            {
+                float range = Mathf.Max(18, _viewHalfSize.magnitude + ViewMargin + _observerLead);
+                body.Geometry.UpdateWindow(body.transform.InverseTransformPoint(_observer),
+                    body.transform.InverseTransformPoint(_carrier), range);
             }
             body.Geometry.SetVisible(visible);
             _simulation.Add(body);

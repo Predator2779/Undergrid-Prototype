@@ -47,9 +47,10 @@ namespace Undergrid.Expedition
             new(1.20f, 1.65f, 0.040f)
         };
 
-        private void PackHexes(Asteroid body, Dictionary<(int q, int r), (ElementDefinition material, bool fracture)> terrain,
+        private IEnumerable<int> PackHexes(Asteroid body, Dictionary<(int q, int r), (ElementDefinition material, bool fracture)> terrain,
             int radius, System.Random random, bool crystalline)
         {
+            int n = 0;
             var candidates = new List<(int q, int r)>(terrain.Keys);
             for (int i = candidates.Count - 1; i > 0; i--)
             {
@@ -65,6 +66,7 @@ namespace Undergrid.Expedition
                 if (tier.Maximum > radius) continue;
                 foreach (var key in candidates)
                 {
+                    if ((++n & 255) == 0) yield return 0;
                     if (!crystalline && tier.Maximum > 4f && big >= bigLimit) break;
                     if (body.Slots.ContainsKey(key) || random.NextDouble() >= tier.Chance * body.Layout.Variation ||
                         !CanPlace(body, terrain, key, tier)) continue;
@@ -84,6 +86,7 @@ namespace Undergrid.Expedition
 
             foreach (var pair in terrain)
             {
+                if ((++n & 127) == 0) yield return 0;
                 var key = pair.Key;
                 var material = pair.Value.material;
                 if (!body.Slots.TryGetValue(key, out RockCell large))

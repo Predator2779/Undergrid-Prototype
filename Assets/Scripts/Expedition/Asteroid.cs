@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace Undergrid.Expedition
 {
-    /// <summary>Физика одной связной группы. Гексы хранятся как данные, поверхность имеет общий меш и контур.</summary>
+    /// <summary>Физика одной связной группы. Гексы хранятся как данные, участки поверхности разделяют один Rigidbody2D.</summary>
     [RequireComponent(typeof(Rigidbody2D))]
     public sealed class Asteroid : MonoBehaviour
     {
@@ -19,13 +19,20 @@ namespace Undergrid.Expedition
         internal Dictionary<(int q, int r), RockCell> Slots = new();
         internal HashSet<(int q, int r)> Excavated = new();
         internal HashSet<(int q, int r)> Caves = new();
+        internal ChunkConnectivity Connectivity;
+        internal IEnumerator<int> Reading;
         internal RunArchive.Body PackedGeology { get; set; }
         internal AsteroidSurvey Survey { get; set; }
         internal AsteroidGeometry Geometry { get; set; }
         internal HexLayout Layout { get; set; }
         internal float CellScale => Layout.Scale;
+        internal Vector2 Low { get; private set; } = Vector2.positiveInfinity;
+        internal Vector2 High { get; private set; } = Vector2.negativeInfinity;
+
         internal void Add(RockCell cell)
         {
+            Low = Vector2.Min(Low, cell.Center - Vector2.one * cell.Diameter);
+            High = Vector2.Max(High, cell.Center + Vector2.one * cell.Diameter);
             Cells.Add(cell.Key, cell);
             Slots.Add(cell.Key, cell);
             if (cell.ExtraSlots != null)
@@ -41,10 +48,15 @@ namespace Undergrid.Expedition
 
         internal void Remove(RockCell cell)
         {
+            Connectivity?.Remove(cell.Key);
             Cells.Remove(cell.Key);
             Slots.Remove(cell.Key);
             if (cell.ExtraSlots != null)
-                foreach (var key in cell.ExtraSlots) Slots.Remove(key);
+                foreach (var key in cell.ExtraSlots)
+                {
+                    Connectivity?.Remove(key);
+                    Slots.Remove(key);
+                }
         }
 
         internal Vector2 WorldCenter(RockCell cell) => transform.TransformPoint(cell.Center);
@@ -132,6 +144,7 @@ namespace Undergrid.Expedition
 
         internal void ForgetLiveCells()
         {
+            Connectivity = null;
             Cells = new Dictionary<(int, int), RockCell>();
             Slots = new Dictionary<(int, int), RockCell>();
             Excavated = new HashSet<(int, int)>();
@@ -198,6 +211,7 @@ namespace Undergrid.Expedition
 
         private void OnDestroy()
         {
+            Reading?.Dispose();
             Survey?.Release();
             Geometry?.Release();
         }
@@ -205,6 +219,12 @@ namespace Undergrid.Expedition
         // Центр и момент считаем по составу и координатам гексов.
         internal void Recalculate(OreField field)
         {
+            foreach (int step in Measure(field)) { }
+        }
+
+        internal IEnumerable<int> Measure(OreField field)
+        {
+            int processed = 0;
             _mass = _moment = _weightedX = _weightedY = 0;
             _backingGap = field.BackingGap;
             Value = 0;
@@ -212,6 +232,7 @@ namespace Undergrid.Expedition
             Area = 0;
             foreach (RockCell cell in Cells.Values)
             {
+                if ((++processed & 255) == 0) yield return 0;
                 float weight = field.MassOf(cell);
                 _mass += weight;
                 _moment += weight * (cell.Center.sqrMagnitude + CellInertia);
@@ -227,6 +248,7 @@ namespace Undergrid.Expedition
             Radius = 0;
             foreach (RockCell cell in Cells.Values)
             {
+                if ((++processed & 255) == 0) yield return 0;
                 Vector2 offset = cell.Center - center;
                 Radius = Mathf.Max(Radius, offset.magnitude + cell.Radius);
             }

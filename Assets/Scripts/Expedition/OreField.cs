@@ -82,7 +82,7 @@ namespace Undergrid.Expedition
             UnpackGeology(body);
             body.Survey.LoadVisuals(body);
             body.Geometry = new AsteroidGeometry(body.gameObject, body.Survey.Material,
-                body.RenderRadius > LargeBodyRadius, body.CellScale);
+                body.RenderRadius > LargeBodyRadius || body.Slots.Count >= SectionThreshold, body.CellScale);
             body.RebuildDetail(localFocus);
         }
 
@@ -198,6 +198,13 @@ namespace Undergrid.Expedition
         private void GenerateRock(Vector3 position, int radius, int index, float? givenScale = null,
             CelestialKind kind = CelestialKind.Asteroid, bool debris = false, bool tunnels = false)
         {
+            foreach (int step in GenerateSteps(position, radius, index, givenScale, kind, debris, tunnels, false)) { }
+        }
+
+        // Незаконченное тело не участвует в физике, сохранении или подсчёте запасов.
+        private IEnumerable<int> GenerateSteps(Vector3 position, int radius, int index, float? givenScale,
+            CelestialKind kind, bool debris, bool tunnels, bool staged)
+        {
             int profile = index == 0 ? 0 : (index + (int)((uint)_seed % 3)) % 3;
             float scale = givenScale ?? ScaleFor(index);
             var random = new System.Random(unchecked(_seed * 1657 + index));
@@ -213,17 +220,26 @@ namespace Undergrid.Expedition
             if (kind == CelestialKind.AlienBase) tunnelWidth = Mathf.Max(tunnelWidth, 0.073f);
             Asteroid body = CreateBody(position, Quaternion.Euler(0, 0, index * 51), profile, layout,
                 surveyExtent: radius * layout.Scale * 2.45f);
+            if (staged)
+            {
+                _buildingBody = body;
+                _bodies.RemoveAt(_bodies.Count - 1);
+                _simulation.RemoveAt(_simulation.Count - 1);
+                body.SetFieldActive(false);
+            }
             body.Kind = kind;
             body.IsDebris = debris;
             body.HasTunnels = tunnels;
             ApplyAppearance(body);
             bool customOre = _world.Streamed && (index != 0 || _world.oreFill != RunArchive.WorldOptions.DefaultOreFill ||
                 _world.oreVariety != RunArchive.WorldOptions.DefaultOreVariety);
+            int processed = 0;
             bool solidPlanetoid = kind == CelestialKind.Planetoid && !tunnels && index != 0;
             var terrain = new Dictionary<(int q, int r), (ElementDefinition material, bool fracture)>(
                 solidPlanetoid ? 1 + 3 * radius * (radius + 1) : 0);
             foreach (var coord in HexUtils.GenerateHexagon(exactOutline ? radius : radius + radius / 4))
             {
+                if ((++processed & 127) == 0) yield return 0;
                 if (solidPlanetoid && customOre)
                 {
                     terrain.Add((coord.q, coord.r), (_rock, false));
@@ -264,7 +280,12 @@ namespace Undergrid.Expedition
                 AddFracturedSpur(terrain, radius, index == 0);
 
             // Сплошной гексагон уже связан по построению.
-            if (!solidPlanetoid)
+            if (!solidPlanetoid && staged && radius >= 16)
+            {
+                using var topology = new HexTopology(radius + radius / 4 + 3);
+                foreach (int step in topology.Filter(terrain)) yield return step;
+            }
+            else if (!solidPlanetoid)
             {
                 var groups = HexConnectivity.Partition(terrain.Keys);
                 for (int i = 1; i < groups.Count; i++)
@@ -273,14 +294,29 @@ namespace Undergrid.Expedition
             }
 
             // При стандартных значениях сохраняем проверенную жилу первого рейса.
-            if (customOre) DistributeOre(terrain, kind, profile, offset, radius);
+            if (customOre)
+                foreach (int step in DistributeOre(terrain, kind, profile, offset, radius)) yield return step;
 
-            if (packed) PackHexes(body, terrain, radius, random, kind == CelestialKind.Crystalloid);
+            if (packed)
+            {
+                foreach (int step in PackHexes(body, terrain, radius, random, kind == CelestialKind.Crystalloid))
+                    yield return step;
+            }
             else
                 foreach (var tile in terrain)
+                {
+                    if ((++processed & 127) == 0) yield return 0;
                     AddCell(body, tile.Key.q, tile.Key.r, tile.Value.material, tile.Value.fracture);
+                }
 
-            body.Recalculate(this);
+            foreach (int step in body.Measure(this)) yield return step;
+            if (staged)
+            {
+                _buildingBody = null;
+                RemainingOre += body.OreCount;
+                _bodies.Add(body);
+                body.SetFieldActive(true);
+            }
             body.Body.linearVelocity = Quaternion.Euler(0, 0, index * 60) * _drift;
             body.Body.angularVelocity = _spin * (index % 2 == 0 ? 1 : -1);
             if (_world.Streamed) ApplyDrift(body, index);
@@ -347,7 +383,7 @@ namespace Undergrid.Expedition
             tint.a = 1;
             var cell = new RockCell((q, r), material, tint, owner, fracture, diameter);
             owner.Add(cell);
-            if (material.Value > 0) RemainingOre += cell.Yield;
+            if (material.Value > 0 && owner != _buildingBody && owner.PackedGeology == null) RemainingOre += cell.Yield;
             return cell;
         }
 
@@ -522,7 +558,12 @@ namespace Undergrid.Expedition
             foreach (Asteroid piece in fragments)
             {
                 piece.Recalculate(this);
-                if (piece.Geometry == null) BuildGeometry(piece);
+                if (piece.Geometry == null)
+                {
+                    Vector2 focus = (_carrier - (Vector2)piece.transform.position).sqrMagnitude <
+                        (_observer - (Vector2)piece.transform.position).sqrMagnitude ? _carrier : _observer;
+                    BuildGeometry(piece, piece.transform.InverseTransformPoint(focus));
+                }
                 Rigidbody2D body = piece.Body;
                 Vector2 arm = body.worldCenterOfMass - center;
                 body.linearVelocity = velocity + Vector2.Perpendicular(arm) * (spin * Mathf.Deg2Rad);
@@ -544,7 +585,7 @@ namespace Undergrid.Expedition
             foreach (RockCell cell in piece.Cells.Values)
             {
                 cell.Active = false;
-                if (cell.Material.Value > 0) RemainingOre -= cell.Yield;
+                if (piece.PackedGeology == null && cell.Material.Value > 0) RemainingOre -= cell.Yield;
             }
             piece.gameObject.SetActive(false);
             Destroy(piece.gameObject);
