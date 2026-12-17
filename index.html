@@ -34,13 +34,13 @@
     canvas.addEventListener('contextmenu', event => event.preventDefault());
 
     const loader = document.createElement('script');
-    loader.src = 'Build/e0ea053d0f8db1dd76358bcda980e353.loader.js';
+    loader.src = 'Build/edb81f69a5e85ca6ec79483cbd4fd32b.loader.js';
     loader.onerror = () => showError('Не удалось загрузить Undergrid. Обновите страницу.');
     loader.onload = () => {
       createUnityInstance(canvas, {
-        dataUrl: 'Build/55b67ea831b6a9aa0a6abe9e29714609.data.unityweb',
+        dataUrl: 'Build/b8865bef9e7fd20adf0345f30519bafe.data.unityweb',
         frameworkUrl: 'Build/4b79486cc245afdba56331ba79d61040.framework.js.unityweb',
-        codeUrl: 'Build/9797c0ec14f1a0b8f1a8a40655cd278d.wasm.unityweb',
+        codeUrl: 'Build/93cbe6f17361afb9dacdafb8b8bc172a.wasm.unityweb',
         streamingAssetsUrl: 'StreamingAssets',
         companyName: 'DefaultCompany',
         productName: 'Undergrid',
