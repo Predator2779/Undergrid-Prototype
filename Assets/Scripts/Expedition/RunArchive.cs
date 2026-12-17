@@ -25,6 +25,7 @@ namespace Undergrid.Expedition
         internal sealed class WorldOptions
         {
             internal const int DefaultOreVariety = 75;
+            internal const int MaxAverageDiameter = 240;
             internal const int DefaultOreFill = 32;
             internal const float DefaultDriftSpeed = 0.13f;
             internal const float DefaultSpinSpeed = 1.4f;
@@ -56,7 +57,7 @@ namespace Undergrid.Expedition
             {
                 var result = (WorldOptions)MemberwiseClone();
                 result.radius = Bound(radius, 640f, 240f, Streamed ? 8192f : 1280f);
-                result.averageDiameter = Bound(averageDiameter, 5f, 1f, 24f);
+                result.averageDiameter = Bound(averageDiameter, 5f, 1f, MaxAverageDiameter);
                 result.sizeSpread = Mathf.Clamp(sizeSpread, 0, 100);
                 result.density = Bound(density, 8f, 0f, 48f);
                 result.clusterFrequency = Mathf.Clamp(clusterFrequency, 0, 100);

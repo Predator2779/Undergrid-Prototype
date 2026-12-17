@@ -16,7 +16,9 @@ namespace Undergrid.Expedition
         {
             (0, 1), (1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1)
         };
-        private const float SectionSize = 12f;
+        private const float MinimumSectionSize = 12f;
+        private const float CellsPerSection = 14f;
+        private readonly float _sectionSize;
         private const int SectionsPerFrame = 4;
         private readonly GameObject _root;
         private readonly Material _material;
@@ -134,10 +136,11 @@ namespace Undergrid.Expedition
             }
         }
 
-        internal AsteroidGeometry(GameObject root, Material material, bool sectioned)
+        internal AsteroidGeometry(GameObject root, Material material, bool sectioned, float cellScale)
         {
             _root = root;
             _material = material;
+            _sectionSize = Mathf.Max(MinimumSectionSize, cellScale * CellsPerSection);
             _collider = root.AddComponent<PolygonCollider2D>();
             if (!sectioned) _singleSection = new MeshSection(root, material, false);
         }
@@ -226,7 +229,7 @@ namespace Undergrid.Expedition
                 UpdateOutlines(edges, layout);
 
                 var ordered = new List<Vector2Int>(sectionKeys);
-                Vector2 focus = localFocus.Value / SectionSize - Vector2.one * 0.5f;
+                Vector2 focus = localFocus.Value / _sectionSize - Vector2.one * 0.5f;
                 ordered.Sort((first, second) =>
                     ((Vector2)first - focus).sqrMagnitude.CompareTo(((Vector2)second - focus).sqrMagnitude));
                 foreach (Vector2Int section in ordered) _pendingSections.Enqueue(section);
@@ -337,8 +340,8 @@ namespace Undergrid.Expedition
             System.Predicate<(int q, int r)> isExcavated = body.Excavated.Contains;
             foreach (Vector2Int section in sections)
             {
-                Vector2 minimum = (Vector2)section * SectionSize;
-                Vector2 maximum = minimum + Vector2.one * SectionSize;
+                Vector2 minimum = (Vector2)section * _sectionSize;
+                Vector2 maximum = minimum + Vector2.one * _sectionSize;
                 // q растёт вправо и убывает вверх, r зависит только от высоты.
                 Vector2 left = layout.Axial(new Vector2(minimum.x, maximum.y));
                 Vector2 right = layout.Axial(new Vector2(maximum.x, minimum.y));
@@ -415,7 +418,7 @@ namespace Undergrid.Expedition
             }
         }
 
-        private static Vector2Int SectionAt(Vector2 position) => Vector2Int.FloorToInt(position / SectionSize);
+        private Vector2Int SectionAt(Vector2 position) => Vector2Int.FloorToInt(position / _sectionSize);
 
         private MeshBuffers BuffersAt(Vector2 position)
         {

@@ -6,6 +6,7 @@ namespace Undergrid.Expedition
     public sealed partial class OreField
     {
         private const float RegionTargetSize = 120f;
+        private const float StandardDiameterLimit = 24f;
         private const float RegionLoadDistance = 150f;
         private const float StationClearance = 25f;
         private const float StationOutboundRadius = 85f;
@@ -66,7 +67,9 @@ namespace Undergrid.Expedition
 
         private void PrepareRegions()
         {
-            _regionsPerAxis = Mathf.CeilToInt(2f * _sectorRadius / RegionTargetSize);
+            // У крупного тела должен помещаться весь опорный контур и оставаться место для центра.
+            float targetSize = Mathf.Max(RegionTargetSize, _world.averageDiameter * 2.85f + 4f);
+            _regionsPerAxis = Mathf.CeilToInt(2f * _sectorRadius / targetSize);
             _regionSize = 2f * _sectorRadius / _regionsPerAxis;
             var random = new System.Random(_seed);
             int planets = random.Next(1, 4);
@@ -198,7 +201,13 @@ namespace Undergrid.Expedition
             Vector2 canonical = SectorWrap.Nearest(reference, Vector2.zero, _sectorRadius);
             int column = Mathf.FloorToInt((canonical.x + _sectorRadius) / _regionSize);
             int row = Mathf.FloorToInt((canonical.y + _sectorRadius) / _regionSize);
-            int reach = Mathf.CeilToInt(RegionLoadDistance / _regionSize);
+            bool largeRocks = _world.averageDiameter > StandardDiameterLimit;
+            if (largeRocks && _regionsPerAxis == 1)
+            {
+                if (!_exploredRegions.Contains(0)) _nearRegions.Add((0, 0f));
+                return;
+            }
+            int reach = Mathf.CeilToInt(RegionLoadDistance / _regionSize + (largeRocks ? 0.5f : 0f));
             for (int y = -reach; y <= reach; y++)
             for (int x = -reach; x <= reach; x++)
             {
@@ -208,6 +217,13 @@ namespace Undergrid.Expedition
                 if (_exploredRegions.Contains(id)) continue;
                 Vector2 center = RegionMin(wrappedColumn, wrappedRow) + Vector2.one * (_regionSize * 0.5f);
                 Vector2 offset = SectorWrap.Nearest(center, canonical, _sectorRadius) - canonical;
+                if (largeRocks)
+                {
+                    // У широкого района сначала становится доступна его ближайшая сторона.
+                    float half = _regionSize * 0.5f;
+                    offset = new Vector2(Mathf.Max(0f, Mathf.Abs(offset.x) - half),
+                        Mathf.Max(0f, Mathf.Abs(offset.y) - half));
+                }
                 float distance = offset.sqrMagnitude;
                 if (distance <= RegionLoadDistance * RegionLoadDistance) _nearRegions.Add((id, distance));
             }
@@ -224,13 +240,16 @@ namespace Undergrid.Expedition
             Vector2 low = RegionMin(id % _regionsPerAxis, id / _regionsPerAxis);
             var random = new System.Random(unchecked(_seed * 397 ^ id * 73856093));
             var placements = new List<(Vector2 point, float extent)>();
-            float expected = _world.density * (_regionSize * _regionSize / 10000f);
+            bool largeRocks = _world.averageDiameter > StandardDiameterLimit;
+            float sampleArea = largeRocks ? Mathf.Max(10000f, _world.averageDiameter * _world.averageDiameter * 3f) : 10000f;
+            float diameterLimit = largeRocks ? Mathf.Min(_regionSize * 0.70f, _sectorRadius * 0.66f) : float.PositiveInfinity;
+            float expected = _world.density * (_regionSize * _regionSize / sampleArea);
             int background = Mathf.FloorToInt(expected + Range(random, 0, 1));
             bool clustered = random.Next(100) < _world.clusterFrequency;
             float clusterRadius = _regionSize * 0.32f;
             Vector2 cluster = low + new Vector2(Range(random, 0.42f, 0.58f), Range(random, 0.42f, 0.58f)) * _regionSize;
             int extra = clustered ? Mathf.FloorToInt(_world.density * Mathf.PI * clusterRadius * clusterRadius /
-                10000f * (_world.clusterDensity / 100f) + Range(random, 0, 1)) : 0;
+                sampleArea * (_world.clusterDensity / 100f) + Range(random, 0, 1)) : 0;
 
             for (int i = 0; i < background + extra; i++)
             {
@@ -241,6 +260,7 @@ namespace Undergrid.Expedition
                 float spread = _world.sizeSpread / 100f;
                 float diameter = _world.averageDiameter * (1f + Range(random, -spread, spread));
                 diameter = Mathf.Max(debris ? 0.45f : 1f, diameter * (debris ? 0.34f : 1f));
+                diameter = Mathf.Min(diameter, diameterLimit);
                 float preferredPitch = debris ? 0.26f : 0.24f + diameter * 0.008f;
                 int cells = Mathf.Clamp(Mathf.RoundToInt(diameter / (1.73f * preferredPitch)), 2, 48);
                 float pitch = diameter / (1.73f * cells);
@@ -280,7 +300,8 @@ namespace Undergrid.Expedition
         private void ApplyDrift(Asteroid body, int index)
         {
             var random = new System.Random(unchecked(_seed * 97 + index * 1597));
-            bool small = body.IsDebris || body.Radius < Mathf.Max(3.1f, _world.averageDiameter * 0.65f);
+            float smallRadius = Mathf.Max(3.1f, Mathf.Min(_world.averageDiameter, StandardDiameterLimit) * 0.65f);
+            bool small = body.IsDebris || body.Radius < smallRadius;
             bool fast = index >= 100 && small && random.Next(100) < _world.fastBodies;
             float limit = fast ? _world.fastSpeed : _world.driftSpeed;
             // Первое учебное тело движется медленнее остального пояса.

@@ -246,7 +246,8 @@ namespace Undergrid.Expedition
                 case WorldPage.Map:
                     WorldInteger("Seed сектора", _draft.seed, value => _draft.seed = value);
                     WorldNumber("Ширина карты, м  (480–16 384)", 2f * _draft.radius, value => _draft.radius = value * 0.5f);
-                    WorldNumber("Средний диаметр астероида, м  (1–24)", _draft.averageDiameter, value => _draft.averageDiameter = value);
+                    WorldNumber($"Средний диаметр астероида, м  (1–{RunArchive.WorldOptions.MaxAverageDiameter})",
+                        _draft.averageDiameter, value => _draft.averageDiameter = value);
                     WorldInteger("Разброс от среднего, %  (0–100)", _draft.sizeSpread, value => _draft.sizeSpread = value);
                     WorldNumber("Тел на 100 × 100 м  (0–48)", _draft.density, value => _draft.density = value);
                     WorldInteger("Участки со скоплениями, %", _draft.clusterFrequency, value => _draft.clusterFrequency = value);
