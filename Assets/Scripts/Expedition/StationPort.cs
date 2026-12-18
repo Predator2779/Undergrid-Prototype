@@ -50,8 +50,29 @@ namespace Undergrid.Expedition
             get => _menu.Visible;
             set { if (!value) _menu.Hide(); }
         }
-        internal void Open(Sortie cargo, RecoveryContract contract, System.Func<AssignmentRow[]> assignments) =>
-            _menu.Show(cargo, contract, assignments);
+        internal void Open(Sortie cargo, RecoveryContract contract, System.Func<AssignmentRow[]> assignments,
+            System.Func<AssignmentRow[]> campaign, System.Func<(Vector2 point, string label)[]> map,
+            System.Func<(string chapter, string objective, bool powered)> campaignState) =>
+            _menu.Show(cargo, contract, assignments, campaign, map, campaignState);
+
+        private SpriteRenderer[] _campaignLights;
+        private bool _powered = true;
+
+        internal void SetCampaignLights(bool powered, bool receiver, bool radar)
+        {
+            _powered = powered;
+            _campaignLights ??= new[]
+            {
+                Renderer("Питание", new Vector2(TerminalX - 0.55f, SurfaceY + 0.9f), new Vector2(0.26f, 0.13f), Color.white, 4),
+                Renderer("Приёмка", new Vector2(BayX, BayY - 1.15f), new Vector2(0.68f, 0.13f), Color.white, 4),
+                Renderer("Радар", new Vector2(AntennaX, SurfaceY + AntennaHeight + 0.35f), new Vector2(0.32f, 0.1f), Color.white, 4)
+            };
+            Color idle = new(0.48f, 0.12f, 0.11f);
+            Color online = new(0.43f, 1f, 0.73f);
+            _campaignLights[0].color = powered ? online : idle;
+            _campaignLights[1].color = receiver ? online : idle;
+            _campaignLights[2].color = radar ? online : idle;
+        }
         internal void OpenHold(Sortie cargo) => _menu.ShowHold(cargo);
         internal Vector2 Dock => _root.TransformPoint(new Vector2(1.7f, SurfaceY + 1.21f));
         internal Vector2 Terminal => Inside ? (Vector2)_root.TransformPoint(new Vector2(ConsoleX, DeckY + 0.45f)) : Entrance;
@@ -310,13 +331,13 @@ namespace Undergrid.Expedition
 
         internal void UpdateLight(bool ready, bool landed)
         {
-            Color live = new(0.39f, 1f, 0.56f);
+            Color live = _powered ? new Color(0.39f, 1f, 0.56f) : new Color(1f, 0.34f, 0.29f);
             float sweep = Mathf.Repeat(Time.time * (ready ? 10f : 6f), _landingLights.Length + 2f);
             _dockLight.color = landed || ready ? live : IdleLight;
             for (int i = 0; i < _landingLights.Length; i++)
             {
                 float pulse = Mathf.Clamp01(1f - Mathf.Abs(sweep - i) / 1.2f);
-                _landingLights[i].color = Color.Lerp(new Color(0.055f, 0.18f, 0.095f), live, pulse);
+                _landingLights[i].color = Color.Lerp(live * 0.18f, live, pulse);
             }
             float blink = Mathf.Pow(0.5f + 0.5f * Mathf.Sin(Time.time * 3.2f), 6f);
             _beacon.color = Color.Lerp(new Color(0.38f, 0.10f, 0.12f), new Color(1f, 0.48f, 0.35f), blink);

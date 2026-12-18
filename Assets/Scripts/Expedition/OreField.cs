@@ -108,6 +108,7 @@ namespace Undergrid.Expedition
                 data.debris = rock.IsDebris;
                 data.tunnels = rock.HasTunnels;
                 data.sample = rock.IsContractSample;
+                data.campaignSite = rock.CampaignSite;
                 data.fragment = rock.IsFragment;
                 rock.CaptureStatistics(data);
                 result.Add(data);
@@ -142,11 +143,13 @@ namespace Undergrid.Expedition
                 Asteroid rock = CreateBody(data.position, Quaternion.Euler(0, 0, data.rotation),
                     Mathf.Clamp(data.profile, 0, ShellColors.Length - 1), layout, surveyExtent: data.surveyExtent);
                 rock.IsContractSample = data.sample;
+                rock.CampaignSite = data.campaignSite;
                 rock.Kind = archiveVersion >= 6 ? (CelestialKind)Mathf.Clamp(data.kind, 0, 4) :
                     layout.Porous ? CelestialKind.Crystalloid : CelestialKind.Metalloid;
                 rock.IsDebris = data.debris;
                 rock.HasTunnels = data.tunnels;
                 ApplyAppearance(rock);
+                NameCampaignBody(rock);
                 rock.IsFragment = data.fragment;
                 if (data.sample)
                 {

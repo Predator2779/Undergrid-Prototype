@@ -150,6 +150,57 @@ namespace Undergrid.Expedition
             return true;
         }
 
+        /// <summary>Считает доступные на станции стеки по идентификатору ресурса.</summary>
+        public int AvailableForRecipe(string id, bool includeHold)
+        {
+            int count = 0;
+            foreach (var stock in RecipeStocks(includeHold))
+                foreach (var stack in stock)
+                    if (stack.Key.Id == id) count += stack.Value;
+            return count;
+        }
+
+        /// <summary>Списывает ингредиенты атомарно и помещает изготовленную деталь на склад.</summary>
+        public bool TryCraft(IReadOnlyList<(string id, string name, int count)> ingredients, bool includeHold,
+            CargoKind? product = null)
+        {
+            var required = new Dictionary<string, int>();
+            foreach (var ingredient in ingredients)
+            {
+                if (string.IsNullOrEmpty(ingredient.id) || ingredient.count <= 0) return false;
+                required.TryGetValue(ingredient.id, out int count);
+                required[ingredient.id] = count + ingredient.count;
+            }
+
+            var withdrawals = new List<(Dictionary<CargoKind, int> stock, CargoKind kind, int count)>();
+            int warehouseReleased = 0;
+            foreach (var ingredient in required)
+            {
+                int remaining = ingredient.Value;
+                foreach (var stock in RecipeStocks(includeHold))
+                    foreach (var stack in stock)
+                    {
+                        if (stack.Key.Id != ingredient.Key || remaining == 0) continue;
+                        int amount = Math.Min(remaining, stack.Value);
+                        withdrawals.Add((stock, stack.Key, amount));
+                        if (stock == _warehouse) warehouseReleased += amount;
+                        remaining -= amount;
+                    }
+                if (remaining > 0) return false;
+            }
+            if (product.HasValue && WarehouseCount - warehouseReleased >= WarehouseSize) return false;
+            foreach (var entry in withdrawals) Take(entry.stock, entry.kind, entry.count);
+            if (product.HasValue) Add(_warehouse, product.Value, 1);
+            return true;
+        }
+
+        private IEnumerable<Dictionary<CargoKind, int>> RecipeStocks(bool includeHold)
+        {
+            yield return _warehouse;
+            yield return _pack;
+            if (includeHold) yield return _hold;
+        }
+
         /// <summary>Применяет состояние ранца и баланс из сохранённого рейса.</summary>
         public void RestoreState(int credits, float charge, bool onBoard, int unitsSold = 0, int crystalsSold = 0)
         {

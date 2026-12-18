@@ -23,6 +23,7 @@ namespace Undergrid.Expedition
         {
             RunArchive.ConsumeLaunch(out var saved);
             if (saved != null) RestoreRun(saved);
+            PrepareCampaign();
             _field.SetSimulationOrigin(Pilot.position, _ship.position);
             _camera.transform.position = new Vector3(Pilot.position.x, Pilot.position.y, -10);
             _cameraAngle = Pilot.rotation;
@@ -60,6 +61,8 @@ namespace Undergrid.Expedition
                 credits = Cargo.Credits, charge = Cargo.Charge, oxygen = _oxygen, fuel = Fuel,
                 warehouseCapacity = Cargo.WarehouseSize, upgrades = Contract.GearMask, gearLevels = Contract.CaptureLevels(),
                 acceptedJobs = _acceptedJobs, trackedJobs = _trackedJobs,
+                campaignChapter = (int)_campaign.Current, receiverReady = ReceiverOnline,
+                campaignSurveyed = _campaign.Surveyed, carryingSource = _campaign.CarryingSource,
                 journal = _journal, mined = _mined, sold = Cargo.UnitsSold, recovered = _recovered,
                 crystalsSold = Cargo.CrystalUnitsSold, surveyedCrystalloid = _surveyedCrystalloid,
                 reinforced = Contract.Reinforced, completed = Contract.Completed, emergencyUsed = _emergencyUsed,
@@ -85,6 +88,8 @@ namespace Undergrid.Expedition
             _field.RestoreBodies(saved.bodies, saved.version);
             int warehouse = saved.version < 7 ? Mathf.Max(0, saved.warehouseCapacity - 80) + Sortie.ExpeditionWarehouse : saved.warehouseCapacity;
             Contract.Restore(saved.reinforced, saved.completed, saved.upgrades, saved.gearLevels);
+            int chapter = saved.version < 9 && saved.completed ? (int)SectorSilence.Chapter.Radar : saved.campaignChapter;
+            _campaign.Restore(chapter, saved.receiverReady, saved.campaignSurveyed, saved.carryingSource);
             Cargo = new Sortie(_packSize + Contract.Level(RecoveryContract.Gear.Pack),
                 _holdSize + 5 * Contract.Level(RecoveryContract.Gear.Hold), Mathf.Max(1, warehouse));
             _acceptedJobs = saved.acceptedJobs;
@@ -218,7 +223,9 @@ namespace Undergrid.Expedition
             foreach (var stack in Cargo.SpillPack())
                 _effects.Drop(FlightEffects.CargoTint(stack.Key), Vector3.one * 0.32f, _miner.position,
                     _miner.linearVelocity * 0.25f + UnityEngine.Random.insideUnitCircle * 0.9f, _miner.position, stack.Key, stack.Value);
+            ReturnLostSource();
             Board("Кислород исчерпан. Груз остался на месте гибели");
+            SaveRun();
         }
     }
 }

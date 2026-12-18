@@ -68,6 +68,7 @@ namespace Undergrid.Expedition
             return transform.TransformDirection(normal);
         }
 
+        internal int CampaignSite { get; set; }
         internal CelestialKind Kind { get; set; }
         internal bool IsDebris { get; set; }
         internal bool HasTunnels { get; set; }

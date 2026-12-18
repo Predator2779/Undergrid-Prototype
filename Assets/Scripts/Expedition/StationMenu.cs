@@ -17,7 +17,7 @@ namespace Undergrid.Expedition
         private static readonly Color TextColor = new(0.91f, 0.95f, 0.98f);
         private static readonly Color Secondary = new(0.62f, 0.70f, 0.78f);
         private static readonly Color Warning = new(1f, 0.76f, 0.52f);
-        private static readonly string[] Tabs = { "Торговля", "Склад", "Улучшения", "Строительство", "Контракты" };
+        private static readonly string[] Tabs = { "Торговля", "Склад", "Улучшения", "Ремонт", "Контракты" };
         private static readonly string[] Places = { "Ранец", "Трюм", "Склад" };
         private readonly GameObject _canvas;
         private readonly RectTransform _panel;
@@ -34,6 +34,9 @@ namespace Undergrid.Expedition
         private RecoveryContract _contract;
         private System.Func<AssignmentRow[]> _assignments;
         private int _tab;
+        private System.Func<(string chapter, string objective, bool powered)> _campaignState;
+        private System.Func<AssignmentRow[]> _campaign;
+        private System.Func<(Vector2 point, string label)[]> _map;
         private int _source = 1;
         private int _quantity = 1;
         private CargoKind? _selected;
@@ -74,11 +77,16 @@ namespace Undergrid.Expedition
             Hide();
         }
 
-        internal void Show(Sortie cargo, RecoveryContract contract, System.Func<AssignmentRow[]> assignments)
+        internal void Show(Sortie cargo, RecoveryContract contract, System.Func<AssignmentRow[]> assignments,
+            System.Func<AssignmentRow[]> campaign, System.Func<(Vector2 point, string label)[]> map,
+            System.Func<(string chapter, string objective, bool powered)> campaignState)
         {
             ResetSelection();
             _holdOnly = false;
-            _tab = 0;
+            _tab = 3;
+            _campaignState = campaignState;
+            _campaign = campaign;
+            _map = map;
             _source = (int)Sortie.Place.Hold;
             _cargo = cargo;
             _contract = contract;
@@ -312,6 +320,7 @@ namespace Undergrid.Expedition
                 int tab = i;
                 Action(_content, new Rect(0.035f + i * 0.188f, 0.747f, 0.178f, 0.064f), Tabs[i], () =>
                 {
+                    if (!_campaignState().powered && tab != 3) return;
                     _tab = tab;
                     _stockList = null;
                     _stockPosition = 1;
@@ -326,14 +335,47 @@ namespace Undergrid.Expedition
             }
             if (_tab == 3)
             {
-                var empty = Box(_content, "Состояние", new Rect(0.035f, 0.113f, 0.93f, 0.608f), Card);
-                Text(empty, new Rect(0.07f, 0.5f, 0.86f, 0.2f),
-                    "Строительство", 30, TextColor, bold: true);
-                Text(empty, new Rect(0.07f, 0.36f, 0.86f, 0.16f), "Пока нет доступных предложений", 18, Secondary);
+                DrawCampaign();
                 return false;
             }
 
             return true;
+        }
+
+        private void DrawCampaign()
+        {
+            var panel = Box(_content, "Молчание сектора", new Rect(0.035f, 0.113f, 0.93f, 0.608f), Card);
+            var (chapter, objective, _) = _campaignState();
+            Text(panel, new Rect(0.027f, 0.85f, 0.94f, 0.13f), chapter, 29, Primary, bold: true);
+            Text(panel, new Rect(0.027f, 0.70f, 0.94f, 0.13f), objective, 17, TextColor);
+            var rows = _campaign();
+            for (int i = 0; i < rows.Length; i++)
+            {
+                AssignmentRow entry = rows[i];
+                var row = Box(panel, entry.Title, new Rect(0.027f, 0.51f - i * 0.18f, 0.946f, 0.159f), Border);
+                Text(row, new Rect(0.025f, 0.52f, 0.69f, 0.4f), entry.Title, 20, TextColor, bold: true);
+                Text(row, new Rect(0.025f, 0.07f, 0.70f, 0.4f), entry.Detail, 15, Secondary);
+                var button = new Rect(0.75f, 0.18f, 0.22f, 0.64f);
+                if (entry.Apply != null) Action(row, button, entry.Button, () =>
+                {
+                    entry.Apply();
+                    Refresh();
+                }, true);
+                else Text(row, button, entry.Button, 15, Secondary, TextAnchor.MiddleCenter);
+            }
+            var signals = _map();
+            if (signals.Length == 0) return;
+            var map = Box(panel, "Карта сектора", new Rect(0.027f, 0.025f, 0.946f, rows.Length > 0 ? 0.45f : 0.63f), Ink);
+            Text(map, new Rect(0.025f, 0.84f, 0.8f, 0.13f), "РАДАР СЕКТОРА", 15, Primary, bold: true);
+            Vector2 origin = signals[0].point;
+            float span = 25;
+            foreach (var signal in signals) span = Mathf.Max(span, (signal.point - origin).magnitude);
+            foreach (var signal in signals)
+            {
+                Vector2 p = new Vector2(0.45f, 0.41f) + (signal.point - origin) * (0.28f / span);
+                Box(map, signal.label, new Rect(p.x, p.y, 0.014f, 0.04f), Primary);
+                Text(map, new Rect(p.x + 0.02f, p.y - 0.024f, 0.25f, 0.095f), signal.label, 13, TextColor);
+            }
         }
 
         private void DrawStockTabs(RectTransform list)

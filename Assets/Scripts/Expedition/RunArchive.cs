@@ -10,7 +10,7 @@ namespace Undergrid.Expedition
     /// <summary>Хранит параметры генерации и один снимок текущего мира между сессиями.</summary>
     internal static class RunArchive
     {
-        private const int Version = 8;
+        private const int Version = 9;
         internal const string TitleScene = "MainMenu";
         internal const string FlightScene = "Expedition";
         private static string PathName => Path.Combine(Application.persistentDataPath, "undergrid-run.gz");
@@ -93,6 +93,8 @@ namespace Undergrid.Expedition
             public int upgrades;
             public int[] gearLevels;
             public int acceptedJobs, trackedJobs;
+            public int campaignChapter;
+            public bool receiverReady, campaignSurveyed, carryingSource;
             public int warehouseCapacity;
             public bool reinforced;
             public bool completed;
@@ -133,7 +135,7 @@ namespace Undergrid.Expedition
         {
             public Vector2 position, velocity;
             public float rotation, spin, scale, extent, angle, variation, surveyExtent;
-            public int profile, layoutSeed, kind;
+            public int profile, layoutSeed, kind, campaignSite;
             public bool sample, fragment, debris, tunnels;
             public int[] cells, excavated, support, caves;
             public bool compact;

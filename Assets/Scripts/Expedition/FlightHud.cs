@@ -48,6 +48,8 @@ namespace Undergrid.Expedition
             if (_flight.RecoveryBeacon is Vector2 recovery) EdgeBeacon(recovery, "Приёмка", Amber, bounds, width, height);
             else if (_flight.Contract.Reinforced && _flight.SampleBeacon is Vector2 sample)
                 EdgeBeacon(sample, "К-17", Amber, bounds, width, height);
+            else if (_flight.CampaignBeacon is { } target)
+                EdgeBeacon(target.point, target.title, Ice, bounds, width, height);
             else if (_flight.CrystalBeacon is Vector2 crystal)
                 EdgeBeacon(crystal, "Кристаллоид", Ice, bounds, width, height);
             DrawInteractionLabels(width, height, scale);

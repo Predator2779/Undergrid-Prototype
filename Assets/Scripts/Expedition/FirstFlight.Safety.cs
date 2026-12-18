@@ -40,6 +40,7 @@ namespace Undergrid.Expedition
             _motor.Reset();
             _parking.ParkAtStation(_port.Dock);
             Cargo.LoseFlightCargo();
+            ReturnLostSource();
             Cargo.EnterShip();
             Fuel = Hull = _oxygen = 100;
             SitAtHelm();

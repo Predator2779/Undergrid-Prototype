@@ -212,9 +212,11 @@ namespace Undergrid.Expedition
                 _effects.UpdateDropInterest(_camera, Pilot.position, _ship.position, _field.SectorRadius);
                 _nextSimulation = Time.time + 0.15f;
                 ReceiveLooseCargo();
+                RefreshCampaignSite();
             }
             if (!MenuOpen && !_port.IsOpen) _field.PumpRegions();
             UpdateAssignments();
+            UpdateCampaignDiscovery();
             if (_port.IsOpen)
             {
                 if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.F)) _port.IsOpen = false;
@@ -301,6 +303,12 @@ namespace Undergrid.Expedition
             _effects.Play(FlightSounds.Cue.Scan);
             Notify($"Сканирование · {duration:0.#} с");
             RecordCrystalSurvey(scanned);
+            if (scanned.CampaignSite == OreField.CrystalSite && !_campaign.Surveyed && _campaign.Current == SectorSilence.Chapter.Radar)
+            {
+                _campaign.Survey();
+                Notify("Кристаллоид разведан. Добывайте серебро и аметист");
+                SaveRun();
+            }
         }
 
         private void OnTerminalOperation()
@@ -408,7 +416,13 @@ namespace Undergrid.Expedition
             }
             Notify(_cable.Toggle(aim));
             if (!Tow) return;
-            if (Tow.IsContractSample && !JobAccepted(SampleJobBit))
+            if (Tow.CampaignSite == OreField.SignalSite)
+            {
+                _cable.Release();
+                Notify("Источник сигнала нужно обследовать с ранцем");
+                return;
+            }
+            if (Tow.IsContractSample && (!ReceiverOnline || !JobAccepted(SampleJobBit)))
             {
                 _cable.Release();
                 Notify("Возьмите контракт К-17 в терминале станции");
@@ -541,7 +555,7 @@ namespace Undergrid.Expedition
                 if (InsideStation)
                     return _port.AtDoor ? "S · Спуститься по лестнице     F · Выйти" :
                         _port.OnInteriorLadder ? "W/S · Подняться или спуститься" :
-                        _port.AtConsole ? "F · Торговый терминал" : _port.AtLadder ? "W · Подняться к двери" : "A/D · Идти по станции";
+                        _port.AtConsole ? "F · Терминал станции" : _port.AtLadder ? "W · Подняться к двери" : "A/D · Идти по станции";
                 if (InsideCarrier)
                     return _cabin.Nearby switch
                     {
@@ -554,11 +568,12 @@ namespace Undergrid.Expedition
                 if (IsPiloting)
                 {
                     if (_parking.IsLanding) return "Посадка · Пробел для отмены";
-                    if (_parking.AtStation && Tow && Tow.IsContractSample && TowInPort) return "G · Сдать груз     F · Встать";
+                    if (ReceiverOnline && Tow && Tow.IsContractSample && (_parking.AtStation && TowInPort || InRecoveryBay(Tow))) return "G · Сдать груз     F · Встать";
                     if (Tow && !Tow.IsContractSample && InRecoveryBay(Tow)) return "T · Отцепить груз в приёмке";
                     if (_parking.IsParked) return "F · Встать из кресла     Пробел · Взлететь";
                     return _canDock ? "Ctrl · Посадить корабль" : "F · Встать из кресла";
                 }
+                if (NearSource) return "F · Забрать источник";
                 if (_port.NearLadder(_miner.position)) return "F · Взяться за лестницу";
                 if (_port.NearEntrance(_miner.position)) return "F · Войти в станцию";
                 if (_cabin.TryFindEntry(_miner.position, out var hatch))
@@ -580,7 +595,8 @@ namespace Undergrid.Expedition
                 if (_port.AtDoor) ExitStation();
                 else if (_port.AtConsole)
                 {
-                    _port.Open(Cargo, Contract, ContractEntries);
+                    _port.Open(Cargo, Contract, ContractEntries, CampaignEntries, CampaignMap,
+                        () => (ChapterTitle, CampaignObjective, StationPowered));
                     ResetIntent();
                 }
                 return;
@@ -615,6 +631,7 @@ namespace Undergrid.Expedition
                 return;
             }
 
+            if (TryTakeSource()) return;
             if (_port.NearLadder(_miner.position)) EnterLadder(_port.LadderHeight(_miner.position));
             else if (_port.NearEntrance(_miner.position)) EnterStation();
             else if (_cabin.TryFindEntry(_miner.position, out var hatch))
@@ -685,11 +702,11 @@ namespace Undergrid.Expedition
                 else Notify("Подведите глыбу к янтарной рамке приёмки");
                 return;
             }
-            if (_parking.AtStation && TowInPort) DeliverContractSample(Tow);
+            if (ReceiverOnline && (_parking.AtStation && TowInPort || InRecoveryBay(Tow))) DeliverContractSample(Tow);
             else Notify("Посадите корабль и подтяните К-17 к платформе");
         }
 
-        private bool InRecoveryBay(Asteroid body) => _port.Contains(body, Contract.HasGear(RecoveryContract.Gear.Warehouse));
+        private bool InRecoveryBay(Asteroid body) => ReceiverOnline && body.CampaignSite != OreField.SignalSite && _port.Contains(body, Contract.HasGear(RecoveryContract.Gear.Warehouse));
 
         private void ReleaseTow()
         {
@@ -734,12 +751,12 @@ namespace Undergrid.Expedition
 
         private void DeliverContractSample(Asteroid sample)
         {
-            if (!JobAccepted(SampleJobBit) || !Contract.CanDeliver || !_field.RemoveBody(sample)) return;
+            if (!ReceiverOnline || !JobAccepted(SampleJobBit) || !Contract.CanDeliver || !_field.RemoveBody(sample)) return;
             _cable.Release();
             Contract.TryComplete(Cargo);
             _effects.Pulse(_ship.position, FlightEffects.SaleColor, 3f);
             _effects.Play(FlightSounds.Cue.Pickup);
-            Notify("К-17 принят. Новый контракт доступен в терминале");
+            AdvanceCampaign(SectorSilence.Milestone.SampleDelivered, "К-17 принят. Следующая цель — восстановить радар");
             SaveRun();
         }
 
@@ -846,6 +863,7 @@ namespace Undergrid.Expedition
         {
             _cabin?.Release();
             _port?.Release();
+            if (_sourceSprite) Destroy(_sourceSprite);
             _effects?.Release();
             _sky?.Release();
             _lamps?.Release();

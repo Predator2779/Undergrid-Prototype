@@ -65,6 +65,16 @@ namespace Undergrid.Expedition
             return true;
         }
 
+        /// <summary>Покупает первый бур за кредиты и открывает его в полёте.</summary>
+        public bool TryBuyDrill(Sortie cargo)
+        {
+            if (HasGear(Gear.Drill)) return true;
+            if (!cargo.TrySpend(GearPrice(Gear.Drill))) return false;
+            _levels[(int)Gear.Drill] = 1;
+            GearMask |= 1 << (int)Gear.Drill;
+            return true;
+        }
+
         /// <summary>Восстанавливает уровни и состояние контракта, включая сохранения со старым набором покупок.</summary>
         public void Restore(bool reinforced, bool completed, int gearMask, int[] levels = null)
         {

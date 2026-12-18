@@ -65,7 +65,8 @@ namespace Undergrid.Expedition
                 "iron" or "silver" or "amethyst" or "crystal" => 1,
                 _ => 0
             };
-            if (Contract.Level(skill) >= level) return null;
+            // Сюжетные жилы позволяют получить обязательные образцы даже с базовой лопатой.
+            if (cell.Owner.CampaignSite != 0 && level <= 1 || Contract.Level(skill) >= level) return null;
             string name = skill == RecoveryContract.Gear.Metallurgy ? "Металлургия" : "Кристаллы";
             return $"Нужен навык «{name}» · уровень {level}";
         }
@@ -207,13 +208,14 @@ namespace Undergrid.Expedition
             var entries = new System.Collections.Generic.List<AssignmentRow>();
             for (int i = 0; i < Jobs.Length; i++)
             {
+                if (i == 2 && !ReceiverOnline) continue;
                 var job = Jobs[i];
                 int bit = 1 << i;
                 Add(bit, job.title,
                     $"{job.detail} · {Mathf.Min(JobProgress(i), job.target)}/{job.target} · {job.reward} кр.",
                     (_journal & bit) != 0);
             }
-            Add(SampleJobBit, "Образец К-17", ContractObjective, Contract.Completed);
+            if (ReceiverOnline) Add(SampleJobBit, "Образец К-17", ContractObjective, Contract.Completed);
             if (Contract.Completed)
                 Add(CrystalDeliveryBit, "Кристаллическая жила", CrystalObjective, (_journal & CrystalDeliveryBit) != 0);
             return entries.ToArray();
@@ -241,28 +243,26 @@ namespace Undergrid.Expedition
 
         internal IEnumerable<string> HudObjectives()
         {
-            bool any = false;
+            yield return ChapterTitle;
+            yield return CampaignObjective;
             for (int i = 0; i < Jobs.Length; i++)
             {
                 int bit = 1 << i;
                 if (!JobTracked(bit) || (_journal & bit) != 0) continue;
-                any = true;
                 yield return $"{Jobs[i].title}  {Mathf.Min(JobProgress(i), Jobs[i].target)}/{Jobs[i].target}";
             }
             if (JobTracked(SampleJobBit) && !Contract.Completed)
             {
-                any = true;
                 yield return Contract.Reinforced ? "К-17 · буксировка и сдача на G" :
                     $"К-17 · купите трос за {Contract.UpgradePrice} кр.";
             }
             if (JobTracked(CrystalDeliveryBit) && Contract.Completed && (_journal & CrystalDeliveryBit) == 0)
             {
-                any = true;
                 yield return _surveyedCrystalloid
                     ? $"Продайте кристаллы  {Mathf.Min(Cargo.CrystalUnitsSold, CrystalTarget)}/{CrystalTarget}"
                     : "Просканируйте кристаллоид (C)";
             }
-            if (!any) yield return "Возьмите контракт в терминале станции";
+
         }
     }
 }
