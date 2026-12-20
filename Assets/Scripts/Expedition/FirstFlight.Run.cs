@@ -44,7 +44,9 @@ namespace Undergrid.Expedition
 
         private bool SaveRun()
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
+            using var timing = ExpeditionPhaseTimings.Measure(ExpeditionPhaseTimings.Phase.Save);
+#elif UNITY_EDITOR || DEVELOPMENT_BUILD
             using var profile = ExpeditionProfiler.Save.Auto();
 #endif
             if (!_running) return false;
@@ -87,7 +89,9 @@ namespace Undergrid.Expedition
 
         private void RestoreRun(RunArchive.Snapshot saved)
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
+            using var timing = ExpeditionPhaseTimings.Measure(ExpeditionPhaseTimings.Phase.Restore);
+#elif UNITY_EDITOR || DEVELOPMENT_BUILD
             using var profile = ExpeditionProfiler.Restore.Auto();
 #endif
             _field.RestoreRegions(saved.exploredTiles);

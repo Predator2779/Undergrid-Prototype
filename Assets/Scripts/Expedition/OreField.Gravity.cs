@@ -18,7 +18,9 @@ namespace Undergrid.Expedition
 
         private void ApplyLocalGravity()
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
+            using var timing = ExpeditionPhaseTimings.Measure(ExpeditionPhaseTimings.Phase.Gravity);
+#elif UNITY_EDITOR || DEVELOPMENT_BUILD
             using var profile = ExpeditionProfiler.LocalGravity.Auto();
 #endif
             _gravityBodies.Clear();

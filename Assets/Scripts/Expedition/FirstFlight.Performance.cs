@@ -22,7 +22,38 @@ namespace Undergrid.Expedition
                 _field.ActiveBodies.Count, _performanceFixedSteps, _boost ? 1 : 0, _parking.HoldsShip ? 1 : 0,
                 _field.SectorRadius);
             _performanceFixedSteps = 0;
+#if UNDERGRID_PHASE_TIMINGS
+            ReportPhaseTimings();
+#endif
         }
+
+#if UNDERGRID_PHASE_TIMINGS
+        [DllImport("__Internal")]
+        private static extern void UndergridPerformancePhases(int frame, double interest, double regions,
+            double selectDeposit, double planRegion, double generate, double pack, double unpack, double preload,
+            double immediateSections, double pendingSections, double gravity, double split, double save, double restore);
+
+        private static void ReportPhaseTimings()
+        {
+            // Остальные LateUpdate могут идти после FirstFlight, поэтому передаём предыдущий кадр целиком.
+            int frame = Time.frameCount - 1;
+            UndergridPerformancePhases(frame,
+                ExpeditionPhaseTimings.Milliseconds(frame, ExpeditionPhaseTimings.Phase.Interest),
+                ExpeditionPhaseTimings.Milliseconds(frame, ExpeditionPhaseTimings.Phase.Regions),
+                ExpeditionPhaseTimings.Milliseconds(frame, ExpeditionPhaseTimings.Phase.SelectDeposit),
+                ExpeditionPhaseTimings.Milliseconds(frame, ExpeditionPhaseTimings.Phase.PlanRegion),
+                ExpeditionPhaseTimings.Milliseconds(frame, ExpeditionPhaseTimings.Phase.Generate),
+                ExpeditionPhaseTimings.Milliseconds(frame, ExpeditionPhaseTimings.Phase.Pack),
+                ExpeditionPhaseTimings.Milliseconds(frame, ExpeditionPhaseTimings.Phase.Unpack),
+                ExpeditionPhaseTimings.Milliseconds(frame, ExpeditionPhaseTimings.Phase.Preload),
+                ExpeditionPhaseTimings.Milliseconds(frame, ExpeditionPhaseTimings.Phase.ImmediateSections),
+                ExpeditionPhaseTimings.Milliseconds(frame, ExpeditionPhaseTimings.Phase.PendingSections),
+                ExpeditionPhaseTimings.Milliseconds(frame, ExpeditionPhaseTimings.Phase.Gravity),
+                ExpeditionPhaseTimings.Milliseconds(frame, ExpeditionPhaseTimings.Phase.Split),
+                ExpeditionPhaseTimings.Milliseconds(frame, ExpeditionPhaseTimings.Phase.Save),
+                ExpeditionPhaseTimings.Milliseconds(frame, ExpeditionPhaseTimings.Phase.Restore));
+        }
+#endif
     }
 }
 #endif

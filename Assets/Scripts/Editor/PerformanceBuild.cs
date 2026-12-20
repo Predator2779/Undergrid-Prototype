@@ -26,7 +26,9 @@ namespace Undergrid.Expedition.Editor
                 target = BuildTarget.WebGL,
                 locationPathName = Path.GetFullPath(args[output + 1]),
                 options = args.Contains("-undergridProfiler") ? BuildOptions.Development : BuildOptions.None,
-                extraScriptingDefines = new[] { "UNDERGRID_PERFORMANCE" }
+                extraScriptingDefines = args.Contains("-undergridPhaseTimings")
+                    ? new[] { "UNDERGRID_PERFORMANCE", "UNDERGRID_PHASE_TIMINGS" }
+                    : new[] { "UNDERGRID_PERFORMANCE" }
             });
 
             if (report.summary.result != BuildResult.Succeeded)

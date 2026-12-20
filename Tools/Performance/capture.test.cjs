@@ -27,6 +27,7 @@ function setup() {
   vm.runInContext(bridge, context);
   return {
     capture: window.undergridPerformance,
+    phase: (...values) => LibraryManager.library.UndergridPerformancePhases(...values),
     focus: value => { focused = value; },
     raf: timestamp => {
       now = timestamp;
@@ -73,4 +74,22 @@ test("flags display-only captures and focus loss", () => {
   const result = run.capture.report();
   assert.equal(result.game, null);
   assert.equal(result.issues.length, 2);
+});
+
+test("optionally records measured phases with the original game frame number", () => {
+  const run = setup();
+  run.focus(true);
+  run.capture.start({ scenario: "S03", preset: "dense", revision: "test", warmupSeconds: 0,
+    measureSeconds: 0.1, phaseTimings: true });
+  run.raf(10);
+  run.sample(41, 2, 0);
+  run.phase(40, 5, 10, 0, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+  run.raf(110);
+
+  const result = run.capture.report();
+  assert.equal(result.phaseColumns.length, 15);
+  assert.equal(result.phaseColumns[2], "regions");
+  assert.equal(result.phases[0], 40);
+  assert.equal(result.phases[2], 10);
+  assert.equal(result.phases.length, 15);
 });

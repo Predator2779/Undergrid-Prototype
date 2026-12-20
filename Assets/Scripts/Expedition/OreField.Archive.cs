@@ -93,7 +93,9 @@ namespace Undergrid.Expedition
 
         private void PackGeology(Asteroid body)
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
+            using var timing = ExpeditionPhaseTimings.Measure(ExpeditionPhaseTimings.Phase.Pack);
+#elif UNITY_EDITOR || DEVELOPMENT_BUILD
             using var profile = ExpeditionProfiler.PackGeology.Auto();
 #endif
             body.PackedGeology = CaptureGeology(body);
@@ -102,7 +104,9 @@ namespace Undergrid.Expedition
 
         private void UnpackGeology(Asteroid body)
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
+            using var timing = ExpeditionPhaseTimings.Measure(ExpeditionPhaseTimings.Phase.Unpack);
+#elif UNITY_EDITOR || DEVELOPMENT_BUILD
             using var profile = ExpeditionProfiler.UnpackGeology.Auto();
 #endif
             if (body.PackedGeology == null) return;
@@ -127,7 +131,9 @@ namespace Undergrid.Expedition
 
         private void Preload()
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
+            using var timing = ExpeditionPhaseTimings.Measure(ExpeditionPhaseTimings.Phase.Preload);
+#elif UNITY_EDITOR || DEVELOPMENT_BUILD
             using var profile = ExpeditionProfiler.PreloadGeology.Auto();
 #endif
             if (!_warming || _warming.PackedGeology == null) return;

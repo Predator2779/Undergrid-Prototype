@@ -24,7 +24,9 @@ namespace Undergrid.Expedition
 
         private void BeginStreaming(Asteroid body, Vector2? focus, int gap)
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
+            using var timing = ExpeditionPhaseTimings.Measure(ExpeditionPhaseTimings.Phase.ImmediateSections);
+#elif UNITY_EDITOR || DEVELOPMENT_BUILD
             using var profile = ExpeditionProfiler.ImmediateSections.Auto();
 #endif
             ClearChunks();
@@ -123,7 +125,9 @@ namespace Undergrid.Expedition
 
         internal void LoadPendingSections(Asteroid body, int gap)
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
+            using var timing = ExpeditionPhaseTimings.Measure(ExpeditionPhaseTimings.Phase.PendingSections);
+#elif UNITY_EDITOR || DEVELOPMENT_BUILD
             using var profile = ExpeditionProfiler.PendingSections.Auto();
 #endif
             if (!_streaming) return;

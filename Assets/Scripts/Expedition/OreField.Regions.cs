@@ -183,7 +183,9 @@ namespace Undergrid.Expedition
 
         private void SelectDeposit()
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
+            using var timing = ExpeditionPhaseTimings.Measure(ExpeditionPhaseTimings.Phase.SelectDeposit);
+#elif UNITY_EDITOR || DEVELOPMENT_BUILD
             using var profile = ExpeditionProfiler.SelectDeposit.Auto();
 #endif
             if (!_scanDeposits) return;
@@ -211,7 +213,9 @@ namespace Undergrid.Expedition
 
         internal void PumpRegions()
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
+            using var timing = ExpeditionPhaseTimings.Measure(ExpeditionPhaseTimings.Phase.Regions);
+#elif UNITY_EDITOR || DEVELOPMENT_BUILD
             using var profile = ExpeditionProfiler.PumpRegions.Auto();
 #endif
             Preload();
@@ -226,7 +230,9 @@ namespace Undergrid.Expedition
                 if (_generation != null)
                 {
                     bool hasGenerationWork;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
+                    using (ExpeditionPhaseTimings.Measure(ExpeditionPhaseTimings.Phase.Generate))
+#elif UNITY_EDITOR || DEVELOPMENT_BUILD
                     using (ExpeditionProfiler.GenerateGeologyStep.Auto())
 #endif
                         hasGenerationWork = _generation.MoveNext();
@@ -264,7 +270,9 @@ namespace Undergrid.Expedition
                 }
 
                 bool hasRegionWork;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
+                using (ExpeditionPhaseTimings.Measure(ExpeditionPhaseTimings.Phase.PlanRegion))
+#elif UNITY_EDITOR || DEVELOPMENT_BUILD
                 using (ExpeditionProfiler.PlanRegionStep.Auto())
 #endif
                     hasRegionWork = _regionWork.MoveNext();

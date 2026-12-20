@@ -521,7 +521,9 @@ namespace Undergrid.Expedition
 
         private void Split(Asteroid source, RockCell removed)
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
+            using var timing = ExpeditionPhaseTimings.Measure(ExpeditionPhaseTimings.Phase.Split);
+#elif UNITY_EDITOR || DEVELOPMENT_BUILD
             using var profile = ExpeditionProfiler.Split.Auto();
 #endif
             Rigidbody2D parent = source.Body;

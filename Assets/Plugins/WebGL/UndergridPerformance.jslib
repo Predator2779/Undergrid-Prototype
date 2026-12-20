@@ -5,5 +5,10 @@ mergeInto(LibraryManager.library, {
             window.undergridPerformanceFrame(frame, gameTime, x, y, speed, halfHeight, fuel, allBodies,
                 activeBodies, fixedSteps, boost, parked, sectorRadius, HEAPU8.length);
         }
+    },
+    UndergridPerformancePhases: function (frame, interest, regions, selectDeposit, planRegion, generate, pack, unpack, preload, immediateSections, pendingSections, gravity, split, save, restore) {
+        if (typeof window.undergridPerformancePhases === "function") {
+            window.undergridPerformancePhases(frame, interest, regions, selectDeposit, planRegion, generate, pack, unpack, preload, immediateSections, pendingSections, gravity, split, save, restore);
+        }
     }
 });

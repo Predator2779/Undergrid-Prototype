@@ -29,7 +29,9 @@ namespace Undergrid.Expedition
 
         private void RefreshInterest()
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
+            using var timing = ExpeditionPhaseTimings.Measure(ExpeditionPhaseTimings.Phase.Interest);
+#elif UNITY_EDITOR || DEVELOPMENT_BUILD
             using var profile = ExpeditionProfiler.RefreshInterest.Auto();
 #endif
             float now = Time.time;

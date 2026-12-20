@@ -5,6 +5,10 @@
     "wallMs", "frame", "gameSeconds", "x", "y", "speed", "cameraHalfHeight", "fuel",
     "allBodies", "activeBodies", "fixedSteps", "boost", "parked", "sectorRadius", "wasmReservedBytes"
   ];
+  const phaseColumns = [
+    "frame", "interest", "regions", "selectDeposit", "planRegion", "generate", "pack",
+    "unpack", "preload", "immediateSections", "pendingSections", "gravity", "split", "save", "restore"
+  ];
   const capacity = 131072;
   const millisecondsPerSecond = 1000;
   const routeKeys = new Set([
@@ -95,6 +99,19 @@
     samples[offset + 14] = wasmReservedBytes;
   };
 
+  window.undergridPerformancePhases = function (frame) {
+    const run = capture;
+    if (!run?.phases || run.startedAt === undefined || run.finished !== undefined) return;
+    if (run.phaseCount === capacity) {
+      run.overflow = true;
+      finish(run, performance.now());
+      return;
+    }
+    const offset = run.phaseCount++ * phaseColumns.length;
+    for (let column = 0; column < phaseColumns.length; column++)
+      run.phases[offset + column] = arguments[column];
+  };
+
   function finish(run, now) {
     run.finished = now;
     run.finalCanvas = describeCanvas();
@@ -123,7 +140,7 @@
         document.visibilityState !== "visible") capture.focusLost = true;
   });
 
-  function start({ scenario, preset, revision, warmupSeconds = 15, measureSeconds = 60, environment = {} }) {
+  function start({ scenario, preset, revision, warmupSeconds = 15, measureSeconds = 60, environment = {}, phaseTimings = false }) {
     if (!/^S(0[1-9]|10)$/.test(scenario)) throw new Error("Specify an S01–S10 scenario.");
     if (!preset || !revision) throw new Error("Specify the preset and build revision.");
     if (!Number.isFinite(warmupSeconds) || warmupSeconds < 0 ||
@@ -136,7 +153,8 @@
       warmupMs: warmupSeconds * millisecondsPerSecond,
       measureMs: measureSeconds * millisecondsPerSecond,
       frames: new Float64Array(capacity), samples: new Float64Array(capacity * columns.length),
-      frameCount: 0, sampleCount: 0, events: []
+      phases: phaseTimings ? new Float64Array(capacity * phaseColumns.length) : null,
+      frameCount: 0, sampleCount: 0, phaseCount: 0, events: []
     };
     requestAnimationFrame(observeFrame);
     return "Waiting for the game tab to have focus.";
@@ -189,6 +207,7 @@
     }
     return {
       format: 1, revision: run.revision, scenario: run.scenario, preset: run.preset,
+      ...(run.phases ? { phaseColumns, phases: Array.from(run.phases.subarray(0, run.phaseCount * phaseColumns.length)) } : {}),
       timestamp: run.timestamp, warmupMs: run.warmupMs, requestedMs: run.measureMs,
       durationMs: run.finished - run.startedAt, canvas: run.canvas, finalCanvas: run.finalCanvas,
       browser: navigator.userAgent, environment: run.environment, issues,
