@@ -66,6 +66,7 @@ namespace Undergrid.Expedition
         private float _shipTurnRate;
         private Vector2 _carrierThrust;
         private SpriteRenderer _shipSprite;
+        private CarrierThrusters _carrierThrusters;
         private ProspectorPose _pose;
         private string _pickup;
         private float _pickupUntil;
@@ -180,6 +181,7 @@ namespace Undergrid.Expedition
             _miner.gameObject.SetActive(false);
             _parking = new ShipParking(_ship, _port.Support, _field.RockMask, _parkingReach);
             _shipSprite = _ship.GetComponent<SpriteRenderer>();
+            _carrierThrusters = _ship.GetComponent<CarrierThrusters>();
             _ship.gameObject.AddComponent<ShipCollision>().Initialize(OnShipImpact);
             _cabin = new CarrierInterior(_ship, _miner, _shipSprite, _carrierCutaway, _field.RockMask);
             _pose = new ProspectorPose(_miner.GetComponent<SpriteRenderer>());
@@ -519,7 +521,7 @@ namespace Undergrid.Expedition
             _cable.Draw();
             if (!_running) return;
             _cabin.Draw();
-            _effects.DrawCarrierJets(_ship, _shipSprite, _carrierThrust, _shipTurnRate / _turnSpeed, _boost);
+            _carrierThrusters?.UpdateThrust(_carrierThrust, _shipTurnRate / _turnSpeed, _boost);
             if (MenuOpen)
             {
                 _sky.Follow(_camera);

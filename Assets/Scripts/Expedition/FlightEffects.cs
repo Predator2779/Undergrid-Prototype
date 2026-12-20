@@ -20,7 +20,6 @@ namespace Undergrid.Expedition
         private readonly Rigidbody2D _miner;
         private readonly Material _material;
         private readonly LineRenderer[] _dashes = new LineRenderer[24];
-        private float _nextCarrierParticles;
         private Asteroid _aimAsteroid;
         private Tween _kickTween;
         private float _toolFlashUntil;
@@ -341,43 +340,6 @@ namespace Undergrid.Expedition
             MiningKick = outward * distance;
             _kickTween = DOVirtual.Float(1, 0, 0.17f, value => MiningKick = outward * (distance * value))
                 .SetEase(Ease.OutCubic).SetLink(_root.gameObject);
-        }
-
-        internal void DrawCarrierJets(Rigidbody2D carrier, SpriteRenderer hull, Vector2 localThrust, float turn, bool boost)
-        {
-            if (Time.timeScale == 0 || Time.time < _nextCarrierParticles) return;
-            _nextCarrierParticles = Time.time + 0.015f;
-            if (!hull || !hull.sprite) return;
-            float mirror = hull.flipX ? -1f : 1f;
-            Bounds artwork = hull.sprite.bounds;
-            float artThrust = localThrust.x * mirror / 3.2f;
-            DrawJet(new Vector2(0.01f, 0.5f), Vector2.left, artThrust, boost);
-            DrawJet(new Vector2(0.99f, 0.5f), Vector2.right, -artThrust, boost);
-            DrawJet(new Vector2(0.34f, 0.02f), Vector2.down, localThrust.y / 3.2f, false);
-            DrawJet(new Vector2(0.34f, 0.98f), Vector2.up, -localThrust.y / 3.2f, false);
-            bool noseDown = turn * mirror > 0f;
-            DrawJet(new Vector2(0.77f, noseDown ? 0.25f : 0.83f),
-                noseDown ? Vector2.down : Vector2.up, Mathf.Abs(turn), false);
-            DrawJet(new Vector2(0.26f, noseDown ? 0.98f : 0.02f),
-                noseDown ? Vector2.up : Vector2.down, Mathf.Abs(turn), false);
-
-            void DrawJet(Vector2 nozzle, Vector2 direction, float intensity, bool hot)
-            {
-                if (intensity <= 0.08f) return;
-                float power = Mathf.Clamp01(intensity);
-                // Сопла размечены на пикселях обшивки и отражаются вместе со спрайтом.
-                Vector2 exhaust = hull.transform.TransformDirection(new Vector2(direction.x * mirror, direction.y));
-                Vector2 anchor = new(Mathf.Lerp(artwork.min.x, artwork.max.x, nozzle.x) * mirror,
-                    Mathf.Lerp(artwork.min.y, artwork.max.y, nozzle.y));
-                Vector2 origin = hull.transform.TransformPoint(anchor);
-                Color mist = hot ? new Color(1f, 0.73f, 0.48f, 0.78f) : new Color(0.69f, 0.89f, 1f, 0.72f);
-                float speed = Mathf.Lerp(3.4f, hot ? 8f : 5.2f, power);
-                int count = 2 + Mathf.RoundToInt(power * 3f);
-                for (int i = 0; i < count; i++)
-                    Emit(origin + exhaust * Random.Range(0f, 0.024f),
-                        carrier.GetPointVelocity(origin) + exhaust * (speed + Random.Range(-0.65f, 0.65f)) + Random.insideUnitCircle * 0.24f,
-                        mist, Random.Range(0.07f, hot ? 0.12f : 0.10f), Random.Range(0.028f, hot ? 0.087f : 0.058f));
-            }
         }
 
         internal void Exhaust(Rigidbody2D body, Vector2 acceleration, float turn, bool boost)
