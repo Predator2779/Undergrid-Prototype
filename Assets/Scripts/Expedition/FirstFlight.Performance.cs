@@ -31,7 +31,9 @@ namespace Undergrid.Expedition
         [DllImport("__Internal")]
         private static extern void UndergridPerformancePhases(int frame, double interest, double regions,
             double selectDeposit, double planRegion, double generate, double pack, double unpack, double preload,
-            double immediateSections, double pendingSections, double gravity, double split, double save, double restore);
+            double immediateSections, double pendingSections, double gravity, double split, double save, double restore, int gcCollections);
+
+        private static int _lastCollectionCount;
 
         private static void ReportPhaseTimings()
         {
@@ -51,7 +53,9 @@ namespace Undergrid.Expedition
                 ExpeditionPhaseTimings.Milliseconds(frame, ExpeditionPhaseTimings.Phase.Gravity),
                 ExpeditionPhaseTimings.Milliseconds(frame, ExpeditionPhaseTimings.Phase.Split),
                 ExpeditionPhaseTimings.Milliseconds(frame, ExpeditionPhaseTimings.Phase.Save),
-                ExpeditionPhaseTimings.Milliseconds(frame, ExpeditionPhaseTimings.Phase.Restore));
+                ExpeditionPhaseTimings.Milliseconds(frame, ExpeditionPhaseTimings.Phase.Restore),
+                _lastCollectionCount);
+            _lastCollectionCount = System.GC.CollectionCount(0);
         }
 #endif
     }

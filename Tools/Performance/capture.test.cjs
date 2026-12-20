@@ -83,13 +83,14 @@ test("optionally records measured phases with the original game frame number", (
     measureSeconds: 0.1, phaseTimings: true });
   run.raf(10);
   run.sample(41, 2, 0);
-  run.phase(40, 5, 10, 0, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+  run.phase(40, 5, 10, 0, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7);
   run.raf(110);
 
   const result = run.capture.report();
-  assert.equal(result.phaseColumns.length, 15);
+  assert.equal(result.phaseColumns.length, 16);
   assert.equal(result.phaseColumns[2], "regions");
   assert.equal(result.phases[0], 40);
   assert.equal(result.phases[2], 10);
-  assert.equal(result.phases.length, 15);
+  assert.equal(result.phases[15], 7);
+  assert.equal(result.phases.length, 16);
 });

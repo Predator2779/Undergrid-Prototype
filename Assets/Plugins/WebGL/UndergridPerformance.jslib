@@ -6,9 +6,9 @@ mergeInto(LibraryManager.library, {
                 activeBodies, fixedSteps, boost, parked, sectorRadius, HEAPU8.length);
         }
     },
-    UndergridPerformancePhases: function (frame, interest, regions, selectDeposit, planRegion, generate, pack, unpack, preload, immediateSections, pendingSections, gravity, split, save, restore) {
+    UndergridPerformancePhases: function (frame, interest, regions, selectDeposit, planRegion, generate, pack, unpack, preload, immediateSections, pendingSections, gravity, split, save, restore, gcCollections) {
         if (typeof window.undergridPerformancePhases === "function") {
-            window.undergridPerformancePhases(frame, interest, regions, selectDeposit, planRegion, generate, pack, unpack, preload, immediateSections, pendingSections, gravity, split, save, restore);
+            window.undergridPerformancePhases(frame, interest, regions, selectDeposit, planRegion, generate, pack, unpack, preload, immediateSections, pendingSections, gravity, split, save, restore, gcCollections);
         }
     }
 });

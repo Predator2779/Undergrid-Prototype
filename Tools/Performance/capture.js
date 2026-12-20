@@ -7,7 +7,7 @@
   ];
   const phaseColumns = [
     "frame", "interest", "regions", "selectDeposit", "planRegion", "generate", "pack",
-    "unpack", "preload", "immediateSections", "pendingSections", "gravity", "split", "save", "restore"
+    "unpack", "preload", "immediateSections", "pendingSections", "gravity", "split", "save", "restore", "gcCollections"
   ];
   const capacity = 131072;
   const millisecondsPerSecond = 1000;
