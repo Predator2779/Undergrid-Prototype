@@ -455,6 +455,9 @@ namespace Undergrid.Expedition
         private void FixedUpdate()
         {
             if (!_running) return;
+#if UNITY_WEBGL && !UNITY_EDITOR && UNDERGRID_PERFORMANCE
+            _performanceFixedSteps++;
+#endif
             if (_shipLost) RecoverShip();
             if (WrapSector()) _nextSimulation = 0;
             _cable.Winch();
@@ -547,6 +550,9 @@ namespace Undergrid.Expedition
             _lamps.Draw(_lampsOn, _ship.transform, _shipSprite.flipX, _miner.transform,
                 !Cargo.OnBoard && !InsideStation && !_climbing, aim);
             _effects.Aim(!Cargo.OnBoard && !InsideStation && !_climbing && !_port.IsOpen, _miner.transform.position, _toolContact, _target, Progress, _tool);
+#if UNITY_WEBGL && !UNITY_EDITOR && UNDERGRID_PERFORMANCE
+            ReportPerformanceFrame();
+#endif
         }
 
         internal string NearbyAction

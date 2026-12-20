@@ -8,6 +8,9 @@ namespace Undergrid.Expedition
 
         private bool WrapSector()
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            using var profile = ExpeditionProfiler.WrapSector.Auto();
+#endif
             float edge = _field.SectorRadius;
             Vector2 observer = Pilot.position;
             Vector2 canonical = SectorWrap.Nearest(observer, Vector2.zero, edge);

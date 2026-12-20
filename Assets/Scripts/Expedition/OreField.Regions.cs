@@ -183,6 +183,9 @@ namespace Undergrid.Expedition
 
         private void SelectDeposit()
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            using var profile = ExpeditionProfiler.SelectDeposit.Auto();
+#endif
             if (!_scanDeposits) return;
             float best = Mathf.Max(RegionLoadDistance, _viewHalfSize.magnitude + 50f);
             _current = null;
@@ -208,6 +211,9 @@ namespace Undergrid.Expedition
 
         internal void PumpRegions()
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            using var profile = ExpeditionProfiler.PumpRegions.Auto();
+#endif
             Preload();
             if (!_world.Streamed) return;
             GenerateNearbyLandmark();
@@ -219,7 +225,12 @@ namespace Undergrid.Expedition
                 if (_generation == null) SelectDeposit();
                 if (_generation != null)
                 {
-                    if (!_generation.MoveNext())
+                    bool hasGenerationWork;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                    using (ExpeditionProfiler.GenerateGeologyStep.Auto())
+#endif
+                        hasGenerationWork = _generation.MoveNext();
+                    if (!hasGenerationWork)
                     {
                         _generation.Dispose();
                         _generation = null;
@@ -246,10 +257,18 @@ namespace Undergrid.Expedition
                 if (_regionWork == null)
                 {
                     _regionWork = PlanRegion(_buildingRegion).GetEnumerator();
-                    for (int skipped = 0; skipped < _regionBuilt && _regionWork.MoveNext(); skipped++) { }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                    using (ExpeditionProfiler.ReplayRegionPlan.Auto())
+#endif
+                        for (int skipped = 0; skipped < _regionBuilt && _regionWork.MoveNext(); skipped++) { }
                 }
 
-                if (_regionWork.MoveNext())
+                bool hasRegionWork;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                using (ExpeditionProfiler.PlanRegionStep.Auto())
+#endif
+                    hasRegionWork = _regionWork.MoveNext();
+                if (hasRegionWork)
                 {
                     RegionRock rock = _regionWork.Current;
                     _scanDeposits = true;

@@ -18,6 +18,9 @@ namespace Undergrid.Expedition
 
         private void ApplyLocalGravity()
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            using var profile = ExpeditionProfiler.LocalGravity.Auto();
+#endif
             _gravityBodies.Clear();
             float maxRadius = 0;
             foreach (Asteroid rock in _simulation)

@@ -29,6 +29,9 @@ namespace Undergrid.Expedition
 
         private void RefreshInterest()
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            using var profile = ExpeditionProfiler.RefreshInterest.Auto();
+#endif
             float now = Time.time;
             float viewportMargin = ViewMargin + _observerLead;
             bool useViewport = _viewHalfSize.x > 0 && (_viewCenter - _observer).sqrMagnitude <= 50f * 50f;
@@ -114,6 +117,9 @@ namespace Undergrid.Expedition
 
         private void Activate(Asteroid body, Vector2 center, float now, bool visible)
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            using var profile = ExpeditionProfiler.ActivateBody.Auto();
+#endif
             if (_world.Streamed && !body.gameObject.activeSelf)
             {
                 float rotation = body.DormantRotation(now);

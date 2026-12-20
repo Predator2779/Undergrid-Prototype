@@ -24,6 +24,9 @@ namespace Undergrid.Expedition
 
         private void BeginStreaming(Asteroid body, Vector2? focus, int gap)
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            using var profile = ExpeditionProfiler.ImmediateSections.Auto();
+#endif
             ClearChunks();
             _body = body;
             Vector2 near = focus ?? _view;
@@ -120,6 +123,9 @@ namespace Undergrid.Expedition
 
         internal void LoadPendingSections(Asteroid body, int gap)
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            using var profile = ExpeditionProfiler.PendingSections.Auto();
+#endif
             if (!_streaming) return;
             if (_frame != Time.frameCount)
             {
@@ -211,6 +217,9 @@ namespace Undergrid.Expedition
 
         private void FinishMesh()
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            using var profile = ExpeditionProfiler.FinishMesh.Auto();
+#endif
             _inFlight = false;
             var key = _batch.Key;
             if (!_loaded.Contains(key))
@@ -226,6 +235,9 @@ namespace Undergrid.Expedition
 
         private void BuildSection(Vector2Int section, int gap, bool physics, bool immediate)
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            using var profile = ExpeditionProfiler.BuildSection.Auto();
+#endif
             _loaded.Add(section);
             _coarse.Remove(section);
             _faces.Clear();
@@ -295,6 +307,9 @@ namespace Undergrid.Expedition
 
         private void ApplyCollider(Vector2Int key)
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            using var profile = ExpeditionProfiler.ApplyCollider.Auto();
+#endif
             if (_edges.Count == 0)
             {
                 if (_physics.Remove(key, out var empty))

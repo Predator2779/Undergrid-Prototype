@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "options": {
+    "generationVersion": 1,
+    "seed": 42042,
+    "radius": 2048,
+    "count": 380,
+    "debrisPercent": 60,
+    "tunnelPercent": 38,
+    "beltPercent": 55,
+    "nearbyCount": 18,
+    "averageDiameter": 5,
+    "sizeSpread": 70,
+    "density": 30,
+    "clusterFrequency": 85,
+    "clusterDensity": 420,
+    "oreVariety": 75,
+    "oreFill": 32,
+    "fastBodies": 80,
+    "fastSpeed": 15,
+    "driftSpeed": 0.13,
+    "spinSpeed": 1.4
+  }
+}

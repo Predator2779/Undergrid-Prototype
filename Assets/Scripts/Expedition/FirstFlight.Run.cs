@@ -21,6 +21,9 @@ namespace Undergrid.Expedition
 
         private void Start()
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            using var profile = ExpeditionProfiler.ExpeditionStart.Auto();
+#endif
             RunArchive.ConsumeLaunch(out var saved);
             if (saved != null) RestoreRun(saved);
             PrepareCampaign();
@@ -41,6 +44,9 @@ namespace Undergrid.Expedition
 
         private bool SaveRun()
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            using var profile = ExpeditionProfiler.Save.Auto();
+#endif
             if (!_running) return false;
             var stacks = new List<RunArchive.Stack>();
             foreach (Sortie.Place place in Enum.GetValues(typeof(Sortie.Place)))
@@ -81,6 +87,9 @@ namespace Undergrid.Expedition
 
         private void RestoreRun(RunArchive.Snapshot saved)
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            using var profile = ExpeditionProfiler.Restore.Auto();
+#endif
             _field.RestoreRegions(saved.exploredTiles);
             _field.RestoreRegionProgress(saved.regionProgress);
             _field.RestoreLandmarks(saved.deferredLandmarks);

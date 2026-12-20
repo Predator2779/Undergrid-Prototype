@@ -93,12 +93,18 @@ namespace Undergrid.Expedition
 
         private void PackGeology(Asteroid body)
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            using var profile = ExpeditionProfiler.PackGeology.Auto();
+#endif
             body.PackedGeology = CaptureGeology(body);
             body.ForgetLiveCells();
         }
 
         private void UnpackGeology(Asteroid body)
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            using var profile = ExpeditionProfiler.UnpackGeology.Auto();
+#endif
             if (body.PackedGeology == null) return;
             BeginReading(body);
             while (body.Reading.MoveNext()) { }
@@ -121,6 +127,9 @@ namespace Undergrid.Expedition
 
         private void Preload()
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            using var profile = ExpeditionProfiler.PreloadGeology.Auto();
+#endif
             if (!_warming || _warming.PackedGeology == null) return;
             long start = System.Diagnostics.Stopwatch.GetTimestamp();
             BeginReading(_warming);

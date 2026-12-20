@@ -74,6 +74,9 @@ namespace Undergrid.Expedition
 
         private void RefreshCampaignSite()
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            using var profile = ExpeditionProfiler.CampaignSite.Auto();
+#endif
             if (_campaign.Current == SectorSilence.Chapter.Recovery && ReceiverOnline && !Contract.Completed)
                 _field.EnsureContractSample();
             int site = CampaignSite;
