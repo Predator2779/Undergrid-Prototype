@@ -77,12 +77,12 @@ namespace Undergrid.Expedition
                 float.IsNaN(value) || float.IsInfinity(value) ? fallback : Mathf.Clamp(value, min, max);
         }
 
+        /// <summary>Состояние игры без массива геологии, отдельно сериализуемое при записи.</summary>
         [Serializable]
-        internal sealed class Snapshot
+        internal class SnapshotHeader
         {
             public int version = Version;
             public WorldOptions options;
-            public List<Body> bodies;
             public int[] exploredTiles;
             public int[] regionProgress;
             public int[] deferredLandmarks;
@@ -118,6 +118,13 @@ namespace Undergrid.Expedition
             public Vector2 shipPosition, shipVelocity, minerPosition, minerVelocity;
             public float shipAngle, minerAngle;
             public bool shipFlip;
+        }
+
+        /// <summary>Полный снимок v9 и прежних форматов, используемый при загрузке рейса.</summary>
+        [Serializable]
+        internal sealed class Snapshot : SnapshotHeader
+        {
+            public List<Body> bodies;
         }
 
         /// <summary>Параметры ещё не вскрытого тела. Геология восстанавливается по зерну мира и индексу.</summary>
@@ -199,7 +206,11 @@ namespace Undergrid.Expedition
             }
         }
 
-        internal static bool Write(Snapshot snapshot)
+        /// <summary>Записывает совместимое с v9 сохранение, сериализуя геологию по одному телу.</summary>
+        /// <param name="snapshot">Состояние рейса, снятое в том же кадре, что и геология.</param>
+        /// <param name="bodies">Тела в порядке индексов опоры и троса.</param>
+        /// <returns>Успешно ли заменён готовый файл сохранения.</returns>
+        internal static bool Write(SnapshotHeader snapshot, List<Body> bodies)
         {
             string temporary = PathName + ".tmp";
             try
@@ -207,7 +218,17 @@ namespace Undergrid.Expedition
                 using (var file = File.Create(temporary))
                 using (var stream = new GZipStream(file, System.IO.Compression.CompressionLevel.Fastest))
                 using (var writer = new StreamWriter(stream))
-                    writer.Write(JsonUtility.ToJson(snapshot));
+                {
+                    string header = JsonUtility.ToJson(snapshot);
+                    writer.Write(header.AsSpan(0, header.Length - 1));
+                    writer.Write(",\"bodies\":[");
+                    for (int i = 0; i < bodies.Count; i++)
+                    {
+                        if (i != 0) writer.Write(',');
+                        writer.Write(JsonUtility.ToJson(bodies[i]));
+                    }
+                    writer.Write("]}");
+                }
                 if (File.Exists(PathName)) File.Replace(temporary, PathName, null);
                 else File.Move(temporary, PathName);
                 return true;

@@ -60,12 +60,13 @@ namespace Undergrid.Expedition
                 });
             Rigidbody2D support = _parking.IsParked ? _parking.Support : null;
             int asteroid = support && support.TryGetComponent(out Asteroid rock) ? _field.IndexOf(rock) : -1;
-            return RunArchive.Write(new RunArchive.Snapshot
+            var bodies = _field.CaptureBodies();
+            return RunArchive.Write(new RunArchive.SnapshotHeader
             {
                 options = RunArchive.Options ?? RunArchive.WorldOptions.Defaults(),
                 exploredTiles = _field.CaptureRegions(), regionProgress = _field.CaptureRegionProgress(),
                 deferredLandmarks = _field.CaptureLandmarks(), deposits = _field.CaptureDeposits(),
-                bodies = _field.CaptureBodies(), drops = _effects.CaptureDrops(), stacks = stacks,
+                drops = _effects.CaptureDrops(), stacks = stacks,
                 credits = Cargo.Credits, charge = Cargo.Charge, oxygen = _oxygen, fuel = Fuel,
                 warehouseCapacity = Cargo.WarehouseSize, upgrades = Contract.GearMask, gearLevels = Contract.CaptureLevels(),
                 acceptedJobs = _acceptedJobs, trackedJobs = _trackedJobs,
@@ -84,7 +85,7 @@ namespace Undergrid.Expedition
                 shipPosition = _ship.position, shipAngle = _ship.rotation, shipVelocity = _ship.linearVelocity,
                 shipFlip = _shipSprite.flipX, minerPosition = _miner.position, minerAngle = _miner.rotation,
                 minerVelocity = _miner.linearVelocity
-            });
+            }, bodies);
         }
 
         private void RestoreRun(RunArchive.Snapshot saved)
