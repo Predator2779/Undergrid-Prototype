@@ -1,13 +1,13 @@
 # Стенд производительности Undergrid
 
-Собирайте исходную и изменённую версии на Unity **6000.0.33f1** с модулем Web Build Support. Для базовой линии используйте первый коммит со стендом поверх `91d6b04`. Этот коммит включает только диагностику. Сохраните SHA сборки, пресет, копию стартового сохранения и сырые результаты каждого прогона. Запускайте в отдельном профиле браузера, чтобы сохранения и настройки основного профиля остались доступны для игры.
+Собирайте исходную и изменённую версии на Unity **6000.3.30f1** с модулем Web Build Support. Для базовой линии используйте коммит миграции на 6000.3.30f1 с измерительным стендом. Смена версии движка требует новой базовой линии. Сохраните SHA сборки, пресет, копию стартового сохранения и сырые результаты каждого прогона. Запускайте в отдельном профиле браузера, чтобы сохранения и настройки основного профиля остались доступны для игры.
 
 ## Сборка и запуск
 
 Из корня рабочей копии в PowerShell:
 
 ```powershell
-$unity = 'C:/Program Files/Unity/Hub/Editor/6000.0.33f1/Editor/Unity.exe'
+$unity = 'C:/Program Files/Unity/Hub/Editor/6000.3.30f1/Editor/Unity.exe'
 $results = Join-Path (Split-Path $PWD -Parent) 'undergrid-perf-results'
 New-Item -ItemType Directory -Force -Path $results | Out-Null
 $argsLine = '-batchmode -quit -buildTarget WebGL -projectPath "{0}" -executeMethod Undergrid.Expedition.Editor.PerformanceBuild.BuildWebGL -undergridOutput "{1}" -logFile "{2}"' -f $PWD, (Join-Path $results 'build'), (Join-Path $results 'build.log')

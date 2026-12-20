@@ -6,7 +6,7 @@ Undergrid — 2D-игра про космического старателя. С
 
 ## Браузерная сборка
 
-Соберите игру в Unity 6000.0.33f1 через **File → Build Profiles → Web → Build**. Затем из корня проекта передайте скрипту папку, в которой Unity создала `index.html`.
+Соберите игру в Unity 6000.3.30f1 через **File → Build Profiles → Web → Build**. Затем из корня проекта передайте скрипту папку, в которой Unity создала `index.html`.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Tools\Publish-WebGL.ps1 -BuildPath 'C:\Builds\Undergrid-WebGL'
@@ -14,13 +14,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Tools\Publish-WebGL.ps1 -B
 
 Скрипт отправит готовую сборку в ветку `gh-pages`. GitHub Pages автоматически опубликует её по [постоянному адресу демо](https://predator2779.github.io/Undergrid-Prototype/). Ход публикации виден в [GitHub Actions](https://github.com/Predator2779/Undergrid-Prototype/actions). Чтобы загрузить новую версию, обновите страницу после завершения публикации. Сохранение привязано к адресу демо.
 
-Для локальной проверки добавьте **Web Build Support** к Unity 6000.0.33f1 в Unity Hub. В Unity выберите **File → Build Profiles → Web → Switch Platform → Build And Run**.
+Для локальной проверки добавьте **Web Build Support** к Unity 6000.3.30f1 в Unity Hub. В Unity выберите **File → Build Profiles → Web → Switch Platform → Build And Run**.
 
 Если на Windows Unity Linker выдаёт `Illegal byte sequence` при сборке, используйте копию проекта в папке с латинским путём, например `C:\Work\Undergrid-Prototype`. [Описание сбоя Rider](https://rider-support.jetbrains.com/hc/en-us/community/posts/15611036865042-UNITY-BUG-BECAUSE-OF-RIDER-String-conversion-error-Illegal-byte-sequence-encounted-in-the-input)
 
 ## Первый рейс
 
-Откройте проект в Unity 6000.0.33f1 и запустите `Assets/Scenes/MainMenu.unity`. Сцена `SampleScene` содержит исходный эксперимент с гексами. В главном меню начните стандартный рейс или настройте seed, ширину сектора, размеры и плотность астероидов, скопления, руду и скорость движения тел. **Продолжить** загружает последний сохранённый рейс. **Esc** открывает паузу с настройками громкости, сохранением и выходом в главное меню.
+Откройте проект в Unity 6000.3.30f1 и запустите `Assets/Scenes/MainMenu.unity`. Сцена `SampleScene` содержит исходный эксперимент с гексами. В главном меню начните стандартный рейс или настройте seed, ширину сектора, размеры и плотность астероидов, скопления, руду и скорость движения тел. **Продолжить** загружает последний сохранённый рейс. **Esc** открывает паузу с настройками громкости, сохранением и выходом в главное меню.
 
 ### Кампания «Молчание сектора»
 
@@ -64,7 +64,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Tools\Publish-WebGL.ps1 -B
 
 ### Загрузка пояса и проверка производительности
 
-Для Unity 6000.0.33f1 нужны Burst 1.8.18 и Collections 2.5.1 из манифеста. Дополнительная настройка сцены не требуется. ECS в проект не входит.
+Для Unity 6000.3.30f1 нужны Burst 1.8.31 и Collections 2.7.1 из манифеста. Дополнительная настройка сцены не требуется. ECS в проект не входит.
 
 - `OreField` принимает позиции пилота и корабля, масштаб камеры и параметры карты. В очередь района попадает описание тела. До завершения генерации сохранение содержит это описание, после завершения — состав и физическое состояние. При возобновлении незавершённая генерация начинается заново.
 - `HexTopology` вычисляет соседство и находит основную связную часть. `HexMeshJob` формирует вершины. В редакторе и нативных сборках работают Jobs/Burst, в WebGL те же вычисления разбиты на порции. GameObject, Mesh и Collider2D изменяет главный поток.
