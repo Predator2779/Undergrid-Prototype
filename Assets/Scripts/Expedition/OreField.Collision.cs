@@ -1,11 +1,29 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Undergrid.Expedition
 {
     public sealed partial class OreField
     {
+        private struct CollisionMotion
+        {
+            internal Rigidbody2D Body;
+            internal Vector2 Center, Velocity, Acceleration;
+            internal float Radius, Pitch, RimTravel;
+            internal int Parent;
+            internal bool WasContinuous, NeedsContinuous;
+        }
+
         private Rigidbody2D _collisionTow;
         private Rigidbody2D _collisionSupport;
+        private Collider2D[] _collisionActors;
+        private readonly List<CollisionMotion> _collisionMotions = new();
+
+        /// <summary>Указывает коллайдеры корабля, старателя и станции, которые могут ускорить астероид при контакте.</summary>
+        internal void SetCollisionActors(Collider2D ship, Collider2D miner, Collider2D station)
+        {
+            _collisionActors = new[] { ship, miner, station };
+        }
 
         /// <summary>Оставляет непрерывные столкновения у буксируемого тела и текущей опоры корабля.</summary>
         /// <param name="tow">Физическое тело груза, если трос прикреплён.</param>
@@ -24,32 +42,93 @@ namespace Undergrid.Expedition
                 support.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
         }
 
-        private void UpdateCollisionModes(float stepSeconds)
+        /// <summary>Обновляет режимы столкновения по возможным контактам на следующем шаге Physics2D.</summary>
+        internal void RefreshCollisionModes()
         {
-            float smallestPitch = float.PositiveInfinity;
-            foreach (Asteroid rock in _simulation)
-                smallestPitch = Mathf.Min(smallestPitch, rock.CellScale);
-
+            if (!_world.Streamed || _simulation.Count == 0) return;
+            float step = Time.fixedDeltaTime;
+            _collisionMotions.Clear();
             foreach (Asteroid rock in _simulation)
             {
                 Rigidbody2D body = rock.Body;
-                CollisionDetectionMode2D current = body.collisionDetectionMode;
-                bool continuous = body == _collisionTow || body == _collisionSupport ||
+                float radius = rock.RenderRadius + body.centerOfMass.magnitude + 2 * rock.CellScale;
+                bool protect = body == _collisionTow || body == _collisionSupport ||
                     rock.IsContractSample || rock.IsFragment || rock.Excavated.Count != 0 || rock.Layout.Extent != 0 ||
                     rock.Kind is CelestialKind.Planetoid or CelestialKind.AlienBase;
-                if (!continuous)
+                AddCollisionMotion(body, radius, rock.CellScale, step, protect);
+            }
+
+            if (_collisionActors != null)
+                foreach (Collider2D actor in _collisionActors)
                 {
-                    float outerRadius = rock.RenderRadius + body.centerOfMass.magnitude + 2 * rock.CellScale;
-                    continuous = AsteroidCollisionMotion.RequiresContinuous(
-                        smallestPitch, stepSeconds, outerRadius,
-                        body.linearVelocity.magnitude, body.totalForce.magnitude / body.mass,
-                        Mathf.Abs(body.angularVelocity) * Mathf.Deg2Rad, Mathf.Abs(body.totalTorque) / body.inertia,
-                        current == CollisionDetectionMode2D.Continuous);
+                    if (!actor || !actor.isActiveAndEnabled) continue;
+                    Rigidbody2D body = actor.attachedRigidbody;
+                    if (!body || !body.simulated) continue;
+                    Bounds bounds = actor.bounds;
+                    float radius = Vector2.Distance(body.worldCenterOfMass, bounds.center) + ((Vector2)bounds.extents).magnitude;
+                    AddCollisionMotion(body, radius, 0, step, true);
                 }
 
-                CollisionDetectionMode2D next = continuous ? CollisionDetectionMode2D.Continuous : CollisionDetectionMode2D.Discrete;
-                if (current != next) body.collisionDetectionMode = next;
+            for (int i = 0; i < _simulation.Count; i++)
+            for (int j = i + 1; j < _collisionMotions.Count; j++)
+            {
+                CollisionMotion first = _collisionMotions[i];
+                CollisionMotion second = _collisionMotions[j];
+                float relativeLinearTravel = ((second.Velocity - first.Velocity).magnitude +
+                    (second.Acceleration - first.Acceleration).magnitude * step) * step;
+                float reach = first.Radius + second.Radius + relativeLinearTravel;
+                if ((second.Center - first.Center).sqrMagnitude > reach * reach) continue;
+
+                float relativeTravel = relativeLinearTravel + first.RimTravel + second.RimTravel;
+                bool fast = AsteroidCollisionMotion.RequiresContinuous(
+                    Mathf.Min(first.Pitch, second.Pitch), relativeTravel, first.WasContinuous || second.WasContinuous);
+                LinkCollisionGroup(i, j, fast);
             }
+
+            // Удар быстрого соседа может ускорить тело в том же шаге, поэтому непрерывный режим
+            // сохраняется для всей группы тел, способных передать этот импульс.
+            for (int i = 0; i < _simulation.Count; i++)
+            {
+                CollisionMotion motion = _collisionMotions[i];
+                CollisionDetectionMode2D next = _collisionMotions[CollisionRoot(i)].NeedsContinuous
+                    ? CollisionDetectionMode2D.Continuous : CollisionDetectionMode2D.Discrete;
+                if (motion.Body.collisionDetectionMode != next) motion.Body.collisionDetectionMode = next;
+            }
+        }
+
+        private void AddCollisionMotion(Rigidbody2D body, float radius, float pitch, float step, bool protect)
+        {
+            float rimSpeed = Mathf.Abs(body.angularVelocity) * Mathf.Deg2Rad;
+            if (body.inertia > 0) rimSpeed += Mathf.Abs(body.totalTorque) / body.inertia * step;
+            _collisionMotions.Add(new CollisionMotion
+            {
+                Body = body, Center = body.worldCenterOfMass, Radius = radius, Pitch = pitch,
+                Velocity = body.linearVelocity, Acceleration = body.totalForce / body.mass,
+                RimTravel = rimSpeed * radius * step, Parent = _collisionMotions.Count,
+                WasContinuous = body.collisionDetectionMode == CollisionDetectionMode2D.Continuous,
+                NeedsContinuous = protect
+            });
+        }
+
+        private int CollisionRoot(int index)
+        {
+            while (_collisionMotions[index].Parent != index) index = _collisionMotions[index].Parent;
+            return index;
+        }
+
+        private void LinkCollisionGroup(int first, int second, bool fast)
+        {
+            first = CollisionRoot(first);
+            second = CollisionRoot(second);
+            CollisionMotion root = _collisionMotions[first];
+            CollisionMotion neighbor = _collisionMotions[second];
+            root.NeedsContinuous |= fast || neighbor.NeedsContinuous;
+            if (first != second)
+            {
+                neighbor.Parent = first;
+                _collisionMotions[second] = neighbor;
+            }
+            _collisionMotions[first] = root;
         }
     }
 }

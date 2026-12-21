@@ -9,27 +9,26 @@ namespace Undergrid.Expedition.Tests
     public sealed class AsteroidCollisionMotionTests
     {
         [Test]
-        public void SlowDriftDoesNotRequireContinuousDetection()
+        public void NearbyCoMovingBodiesCanUseDiscreteDetection()
         {
-            Assert.That(AsteroidCollisionMotion.RequiresContinuous(0.13f, 0.02f, 3f, 0.15f, 0.01f, 0.03f, 0f, true), Is.False);
+            // Движение отдельного тела за шаг больше порога пары. Относительное — меньше.
+            Assert.That(AsteroidCollisionMotion.RequiresContinuous(0.13f, 0.0155f, true), Is.False);
         }
 
-        [TestCase(12f, 0f, 0f, 0f)]
-        [TestCase(0f, 80f, 0f, 0f)]
-        [TestCase(0f, 0f, 0.5f, 0f)]
-        [TestCase(0f, 0f, 0f, 30f)]
-        public void TranslationAccelerationAndSpinCanRequireContinuousDetection(
-            float speed, float acceleration, float angularSpeed, float angularAcceleration)
+        [TestCase(0.045f)]
+        [TestCase(0.19f)]
+        [TestCase(float.NaN)]
+        public void FastOrUnknownRelativeTravelRequiresContinuousDetection(float travel)
         {
-            Assert.That(AsteroidCollisionMotion.RequiresContinuous(0.13f, 0.02f, 4f,
-                speed, acceleration, angularSpeed, angularAcceleration, false), Is.True);
+            Assert.That(AsteroidCollisionMotion.RequiresContinuous(0.13f, travel, false), Is.True);
         }
 
         [Test]
-        public void FastBodyUsesContinuousDetectionEvenWithLargeCells()
+        public void FastPairUsesContinuousDetectionEvenWithLargeCells()
         {
-            Assert.That(AsteroidCollisionMotion.RequiresContinuous(2.89f, 0.02f, 100f, 4f, 0f, 0f, 0f, false), Is.True);
+            Assert.That(AsteroidCollisionMotion.RequiresContinuous(2.89f, 0.08f, false), Is.True);
         }
+
         [UnityTest]
         public IEnumerator FastBodyHitsSlowDiscreteTargetInOneStep()
         {
@@ -64,7 +63,7 @@ namespace Undergrid.Expedition.Tests
             body.linearVelocity = Vector2.right * speed;
             obj.AddComponent<BoxCollider2D>().size = Vector2.one * 0.13f;
             body.collisionDetectionMode = AsteroidCollisionMotion.RequiresContinuous(
-                0.13f, 0.02f, 0.1f, speed, 0f, 0f, 0f, true)
+                0.13f, speed * 0.02f, true)
                 ? CollisionDetectionMode2D.Continuous
                 : CollisionDetectionMode2D.Discrete;
             return body;
@@ -73,8 +72,8 @@ namespace Undergrid.Expedition.Tests
         [Test]
         public void HysteresisKeepsExistingModeBetweenThresholds()
         {
-            Assert.That(AsteroidCollisionMotion.RequiresContinuous(0.16f, 0.02f, 1f, 0.9f, 0f, 0f, 0f, true), Is.True);
-            Assert.That(AsteroidCollisionMotion.RequiresContinuous(0.16f, 0.02f, 1f, 0.9f, 0f, 0f, 0f, false), Is.False);
+            Assert.That(AsteroidCollisionMotion.RequiresContinuous(0.16f, 0.036f, true), Is.True);
+            Assert.That(AsteroidCollisionMotion.RequiresContinuous(0.16f, 0.036f, false), Is.False);
         }
     }
 }

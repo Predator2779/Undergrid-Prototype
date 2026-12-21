@@ -173,6 +173,7 @@ namespace Undergrid.Expedition
         {
             _runMenu = new RunMenu(transform, SaveRun);
             _port = new StationPort(_station, _field.gameObject.layer, OnTerminalOperation);
+            _field.SetCollisionActors(_ship.GetComponent<Collider2D>(), _miner.GetComponent<Collider2D>(), _port.Platform);
             Cargo = new Sortie(_packSize, _holdSize, Sortie.ExpeditionWarehouse);
             Contract = new RecoveryContract(_reinforcementPrice, _sampleReward);
             _motor = new ProspectorMotor(_miner, _field);
@@ -459,7 +460,11 @@ namespace Undergrid.Expedition
             _performanceFixedSteps++;
 #endif
             if (_shipLost) RecoverShip();
-            if (WrapSector()) _nextSimulation = 0;
+            if (WrapSector())
+            {
+                _nextSimulation = 0;
+                _field.RefreshCollisionModes();
+            }
             _cable.Winch();
             bool landing = _parking.IsLanding;
             _parking.Follow();
