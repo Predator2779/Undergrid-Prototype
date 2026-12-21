@@ -169,6 +169,17 @@ namespace Undergrid.Expedition
         public bool Walking => InsideStation || !Cargo.OnBoard && _motor.Walking;
         public Vector2 LocalDestination => _camera.transform.InverseTransformDirection(Destination - Pilot.position);
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+        private float _previousMaximumDeltaTime;
+
+        private void OnEnable()
+        {
+            _previousMaximumDeltaTime = Time.maximumDeltaTime;
+            // Один медленный кадр не должен запускать длинную серию догоняющих шагов Physics2D.
+            Time.maximumDeltaTime = Mathf.Min(_previousMaximumDeltaTime, Time.fixedDeltaTime * 3);
+        }
+#endif
+
         private void Awake()
         {
             _runMenu = new RunMenu(transform, SaveRun);
@@ -865,6 +876,9 @@ namespace Undergrid.Expedition
 
         private void OnDisable()
         {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            Time.maximumDeltaTime = _previousMaximumDeltaTime;
+#endif
             Cursor.visible = true;
             _cable?.Release();
             _parking?.RestoreContact();

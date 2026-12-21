@@ -18,6 +18,8 @@ namespace Undergrid.Expedition
         private Rigidbody2D _collisionSupport;
         private Collider2D[] _collisionActors;
         private readonly List<CollisionMotion> _collisionMotions = new();
+        private readonly List<Collider2D> _collisionOverlaps = new();
+        private static readonly ContactFilter2D SolidColliders = new() { useTriggers = false };
 
         /// <summary>Указывает коллайдеры корабля, старателя и станции, которые могут ускорить астероид при контакте.</summary>
         internal void SetCollisionActors(Collider2D ship, Collider2D miner, Collider2D station)
@@ -77,7 +79,8 @@ namespace Undergrid.Expedition
                 float relativeLinearTravel = ((second.Velocity - first.Velocity).magnitude +
                     (second.Acceleration - first.Acceleration).magnitude * step) * step;
                 float reach = first.Radius + second.Radius + relativeLinearTravel;
-                if ((second.Center - first.Center).sqrMagnitude > reach * reach) continue;
+                if ((second.Center - first.Center).sqrMagnitude > reach * reach ||
+                    !CanContactDetailedBody(first, second, relativeLinearTravel)) continue;
 
                 float relativeTravel = relativeLinearTravel + first.RimTravel + second.RimTravel;
                 bool fast = AsteroidCollisionMotion.RequiresContinuous(
@@ -94,6 +97,21 @@ namespace Undergrid.Expedition
                     ? CollisionDetectionMode2D.Continuous : CollisionDetectionMode2D.Discrete;
                 if (motion.Body.collisionDetectionMode != next) motion.Body.collisionDetectionMode = next;
             }
+        }
+
+        private bool CanContactDetailedBody(CollisionMotion first, CollisionMotion second, float relativeLinearTravel)
+        {
+            CollisionMotion large = first.Radius >= second.Radius ? first : second;
+            CollisionMotion small = first.Radius >= second.Radius ? second : first;
+            if (large.Radius < 6f || small.Radius * 2.5f >= large.Radius) return true;
+
+            // Проверка по окружностям может связать тела через пустой участок силуэта большой глыбы.
+            // Любая её возможная точка контакта сейчас находится внутри круга с запасом на движение пары.
+            float reach = small.Radius + relativeLinearTravel + large.RimTravel + 2f * Physics2D.defaultContactOffset;
+            gameObject.scene.GetPhysicsScene2D().OverlapCircle(small.Center, reach, SolidColliders, _collisionOverlaps);
+            foreach (Collider2D collider in _collisionOverlaps)
+                if (collider.attachedRigidbody == large.Body) return true;
+            return false;
         }
 
         private void AddCollisionMotion(Rigidbody2D body, float radius, float pitch, float step, bool protect)
