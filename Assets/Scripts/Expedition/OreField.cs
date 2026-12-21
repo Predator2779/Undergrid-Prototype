@@ -393,6 +393,7 @@ namespace Undergrid.Expedition
         private void FixedUpdate()
         {
             if (_gravity > 0) ApplyLocalGravity();
+            if (_world.Streamed) UpdateCollisionModes(Time.fixedDeltaTime);
         }
 
         private Vector2 Attraction(Vector2 offset, float radius)

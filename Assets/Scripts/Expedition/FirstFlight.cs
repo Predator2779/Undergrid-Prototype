@@ -463,6 +463,7 @@ namespace Undergrid.Expedition
             _cable.Winch();
             bool landing = _parking.IsLanding;
             _parking.Follow();
+            _field.ProtectFlightContacts(Tow ? Tow.Body : null, _parking.Support);
             if (landing && _parking.IsParked)
             {
                 _effects.Pulse(_ship.position, FlightEffects.ScanColor, 1.5f);
