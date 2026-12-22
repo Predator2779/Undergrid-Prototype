@@ -21,7 +21,7 @@ namespace Undergrid.Expedition
         private IEnumerator<RegionRock> _regionWork;
         private int _buildingRegion = -1, _regionBuilt;
         private const int GeologyPerFrame = 2;
-        private const double GeologyMilliseconds = 2.2;
+        private int _replayRemaining;
 
         private readonly struct RegionRock
         {
@@ -54,7 +54,9 @@ namespace Undergrid.Expedition
 
         internal void RestoreRegions(int[] regions)
         {
+            ResetStreaming();
             CancelGeneration();
+            _replayRemaining = 0;
             _regionWork?.Dispose();
             _regionWork = null;
             _buildingRegion = -1;
@@ -116,6 +118,7 @@ namespace Undergrid.Expedition
                 Vector2 carrierOffset = SectorWrap.Nearest(body.point, _carrier, _sectorRadius) - _carrier;
                 if (observerOffset.sqrMagnitude >= range * range && carrierOffset.sqrMagnitude >= range * range) continue;
                 _scanDeposits = true;
+                WakeRegions();
                 _deposits.Add(new RunArchive.Deposit { point = body.point, cells = body.cells, index = i + 1,
                     pitch = body.pitch, kind = (int)body.kind, tunnels = body.kind == CelestialKind.AlienBase });
                 _landmarkMask |= 1 << i;
@@ -139,6 +142,8 @@ namespace Undergrid.Expedition
             CollectRegions(observer);
             if ((carrier - observer).sqrMagnitude > 1f) CollectRegions(carrier);
             _nearRegions.Sort((a, b) => a.distance.CompareTo(b.distance));
+            if (_generation != null && DepositDistance(_current) >= RegionLoadDistance) CancelGeneration();
+            WakeRegions();
         }
 
         internal int[] CaptureRegionProgress() => _buildingRegion < 0 ? null : new[] { _buildingRegion, _regionBuilt };
@@ -149,7 +154,7 @@ namespace Undergrid.Expedition
                 progress[0] >= _regionsPerAxis * _regionsPerAxis || progress[1] < 0 || _exploredRegions.Contains(progress[0])) return;
 
             _buildingRegion = progress[0];
-            _regionBuilt = progress[1];
+            _regionBuilt = _replayRemaining = progress[1];
         }
 
         private readonly List<RunArchive.Deposit> _deposits = new();
@@ -177,9 +182,15 @@ namespace Undergrid.Expedition
 
         private void OnDestroy()
         {
+            ResetStreaming();
             CancelGeneration();
             _regionWork?.Dispose();
         }
+
+        private float DepositDistance(RunArchive.Deposit candidate) =>
+            Mathf.Min((SectorWrap.Nearest(candidate.point, _observer, _sectorRadius) - _observer).magnitude,
+                (SectorWrap.Nearest(candidate.point, _carrier, _sectorRadius) - _carrier).magnitude)
+                - candidate.cells * candidate.pitch * 1.15f;
 
         private void SelectDeposit()
         {
@@ -193,10 +204,7 @@ namespace Undergrid.Expedition
             _current = null;
             foreach (var candidate in _deposits)
             {
-                float distance = Mathf.Min(
-                    (SectorWrap.Nearest(candidate.point, _observer, _sectorRadius) - _observer).magnitude,
-                    (SectorWrap.Nearest(candidate.point, _carrier, _sectorRadius) - _carrier).magnitude)
-                    - candidate.cells * candidate.pitch * 1.15f;
+                float distance = DepositDistance(candidate);
                 if (distance >= best) continue;
                 best = distance;
                 _current = candidate;
@@ -218,88 +226,81 @@ namespace Undergrid.Expedition
 #elif UNITY_EDITOR || DEVELOPMENT_BUILD
             using var profile = ExpeditionProfiler.PumpRegions.Auto();
 #endif
-            Preload();
-            if (!_world.Streamed) return;
-            GenerateNearbyLandmark();
-            long started = System.Diagnostics.Stopwatch.GetTimestamp();
-            int generated = 0;
-            int planned = 0;
-            while (generated < GeologyPerFrame && planned < 16)
-            {
-                if (_generation == null) SelectDeposit();
-                if (_generation != null)
-                {
-                    bool hasGenerationWork;
-#if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
-                    using (ExpeditionPhaseTimings.Measure(ExpeditionPhaseTimings.Phase.Generate))
-#elif UNITY_EDITOR || DEVELOPMENT_BUILD
-                    using (ExpeditionProfiler.GenerateGeologyStep.Auto())
-#endif
-                        hasGenerationWork = _generation.MoveNext();
-                    if (!hasGenerationWork)
-                    {
-                        _generation.Dispose();
-                        _generation = null;
-                        _deposits.Remove(_current);
-                        _bodies[^1].SetFieldActive(false);
-                        generated++;
-                    }
-                    else if (_generation.Current != 0) return;
-                    if (Elapsed(started) >= GeologyMilliseconds) return;
-                    continue;
-                }
-                if (_buildingRegion < 0)
-                {
-                    if (_nearRegions.Count == 0) return;
-                    foreach (var region in _nearRegions)
-                    {
-                        if (_exploredRegions.Contains(region.id)) continue;
-                        _buildingRegion = region.id;
-                        break;
-                    }
-                    if (_buildingRegion < 0) return;
-                }
-
-                if (_regionWork == null)
-                {
-                    _regionWork = PlanRegion(_buildingRegion).GetEnumerator();
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-                    using (ExpeditionProfiler.ReplayRegionPlan.Auto())
-#endif
-                        for (int skipped = 0; skipped < _regionBuilt && _regionWork.MoveNext(); skipped++) { }
-                }
-
-                bool hasRegionWork;
-#if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
-                using (ExpeditionPhaseTimings.Measure(ExpeditionPhaseTimings.Phase.PlanRegion))
-#elif UNITY_EDITOR || DEVELOPMENT_BUILD
-                using (ExpeditionProfiler.PlanRegionStep.Auto())
-#endif
-                    hasRegionWork = _regionWork.MoveNext();
-                if (hasRegionWork)
-                {
-                    RegionRock rock = _regionWork.Current;
-                    _scanDeposits = true;
-                    _deposits.Add(new RunArchive.Deposit { point = rock.Point, cells = rock.Cells, index = rock.Index,
-                        pitch = rock.Pitch, kind = (int)rock.Kind, debris = rock.Debris, tunnels = rock.Tunnels });
-                    _regionBuilt++;
-                    planned++;
-                }
-                else
-                {
-                    _exploredRegions.Add(_buildingRegion);
-                    _regionWork.Dispose();
-                    _regionWork = null;
-                    _buildingRegion = -1;
-                    _regionBuilt = 0;
-                }
-
-                if (Elapsed(started) >= GeologyMilliseconds) return;
-            }
+            PumpStream();
         }
 
-        private static double Elapsed(long start) => (System.Diagnostics.Stopwatch.GetTimestamp() - start) *
-            1000d / System.Diagnostics.Stopwatch.Frequency;
+        private bool StepRegion(ref int generated, ref int planned)
+        {
+            if (_generation == null) SelectDeposit();
+            if (_generation != null)
+            {
+                bool hasGenerationWork;
+#if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
+                using (ExpeditionPhaseTimings.Measure(ExpeditionPhaseTimings.Phase.Generate))
+#elif UNITY_EDITOR || DEVELOPMENT_BUILD
+                using (ExpeditionProfiler.GenerateGeologyStep.Auto())
+#endif
+                    hasGenerationWork = _generation.MoveNext();
+                if (!hasGenerationWork)
+                {
+                    _generation.Dispose();
+                    _generation = null;
+                    _deposits.Remove(_current);
+                    _bodies[^1].SetFieldActive(false);
+                    generated++;
+                }
+                return true;
+            }
+            if (_buildingRegion < 0)
+            {
+                if (_nearRegions.Count == 0) return false;
+                foreach (var region in _nearRegions)
+                {
+                    if (_exploredRegions.Contains(region.id)) continue;
+                    _buildingRegion = region.id;
+                    break;
+                }
+                if (_buildingRegion < 0) return false;
+            }
+
+            if (_regionWork == null)
+            {
+                _regionWork = PlanRegion(_buildingRegion).GetEnumerator();
+            }
+
+            bool hasRegionWork;
+#if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
+            using (ExpeditionPhaseTimings.Measure(ExpeditionPhaseTimings.Phase.PlanRegion))
+#elif UNITY_EDITOR || DEVELOPMENT_BUILD
+            using (ExpeditionProfiler.PlanRegionStep.Auto())
+#endif
+                hasRegionWork = _regionWork.MoveNext();
+            if (hasRegionWork && _replayRemaining > 0)
+            {
+                _replayRemaining--;
+                planned++;
+                return true;
+            }
+            if (hasRegionWork)
+            {
+                RegionRock rock = _regionWork.Current;
+                _scanDeposits = true;
+                _deposits.Add(new RunArchive.Deposit { point = rock.Point, cells = rock.Cells, index = rock.Index,
+                    pitch = rock.Pitch, kind = (int)rock.Kind, debris = rock.Debris, tunnels = rock.Tunnels });
+                _regionBuilt++;
+                planned++;
+            }
+            else
+            {
+                _exploredRegions.Add(_buildingRegion);
+                _regionWork.Dispose();
+                _regionWork = null;
+                _buildingRegion = -1;
+                _regionBuilt = _replayRemaining = 0;
+            }
+
+            return true;
+        }
 
         private void CollectRegions(Vector2 reference)
         {

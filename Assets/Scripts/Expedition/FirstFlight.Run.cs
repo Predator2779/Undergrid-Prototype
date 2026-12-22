@@ -19,13 +19,25 @@ namespace Undergrid.Expedition
         private bool _climbing;
         private float _ladderHeight;
 
-        private void Start()
+        private System.Collections.IEnumerator Start()
         {
+            RunArchive.ConsumeLaunch(out var saved);
+            if (saved != null)
+            {
+                RestoreRun(saved);
+                _field.RequireSurface(_field.AtIndex(saved.support));
+                _field.RequireSurface(_field.AtIndex(saved.tow));
+                _field.PumpRegions();
+                while (_field.WaitingForSurface)
+                {
+                    yield return null;
+                    _field.PumpRegions();
+                }
+                RestoreContacts(saved);
+            }
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             using var profile = ExpeditionProfiler.ExpeditionStart.Auto();
 #endif
-            RunArchive.ConsumeLaunch(out var saved);
-            if (saved != null) RestoreRun(saved);
             PrepareCampaign();
             _field.SetSimulationOrigin(Pilot.position, _ship.position);
             _camera.transform.position = new Vector3(Pilot.position.x, Pilot.position.y, -10);
@@ -156,6 +168,10 @@ namespace Undergrid.Expedition
             _ship.rotation = saved.shipAngle;
             _ship.linearVelocity = saved.shipVelocity;
             _field.SetSimulationOrigin(saved.mode is 2 or 4 ? saved.minerPosition : saved.shipPosition, saved.shipPosition);
+        }
+
+        private void RestoreContacts(RunArchive.Snapshot saved)
+        {
             Asteroid support = _field.AtIndex(saved.support);
             if (saved.docked || support)
                 _parking.RestoreParked(saved.docked ? _port.Support : support.Body, saved.shipPosition, saved.shipAngle);

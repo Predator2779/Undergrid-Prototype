@@ -20,6 +20,23 @@ namespace Undergrid.Expedition
 
         private RunArchive.Body CaptureGeology(Asteroid rock)
         {
+            var data = new RunArchive.Body();
+            // Снимок фиксирует все изменяемые клетки в одном кадре. Фоновая упаковка
+            // использует тот же кодек, но публикует результат лишь после последней порции.
+            foreach (int step in EncodeCells(rock, data)) { }
+            return data;
+        }
+
+        private IEnumerable<int> PackSteps(Asteroid rock)
+        {
+            var data = new RunArchive.Body();
+            foreach (int step in EncodeCells(rock, data)) yield return step;
+            rock.PackedGeology = data;
+            rock.ForgetLiveCells();
+        }
+
+        private IEnumerable<int> EncodeCells(Asteroid rock, RunArchive.Body data)
+        {
             // В версии 8 каждая ось занимает 13 бит со знаком. Оставшиеся биты хранят породу и надлом.
             var cells = new int[rock.Cells.Count];
             var diameters = new float[rock.Cells.Count];
@@ -28,6 +45,7 @@ namespace Undergrid.Expedition
             int index = 0;
             foreach (RockCell cell in rock.Cells.Values)
             {
+                if (index != 0 && (index & 127) == 0) yield return 0;
                 int cellIndex = index;
                 diameters[cellIndex] = cell.Diameter;
                 if (cell.ExtraSlots != null)
@@ -46,14 +64,23 @@ namespace Undergrid.Expedition
             index = 0;
             foreach (var key in rock.Excavated)
             {
+                if (index != 0 && (index & 255) == 0) yield return 0;
                 excavated[index++] = key.q;
                 excavated[index++] = key.r;
             }
-            return new RunArchive.Body
+            data.compact = true;
+            data.cells = cells;
+            data.diameters = diameters;
+            data.support = support?.ToArray();
+            data.excavated = excavated;
+            data.caves = new int[rock.Caves.Count * 2];
+            index = 0;
+            foreach (var key in rock.Caves)
             {
-                compact = true, cells = cells, diameters = diameters, support = support?.ToArray(),
-                excavated = excavated, caves = CaptureCaves(rock)
-            };
+                if (index != 0 && (index & 255) == 0) yield return 0;
+                data.caves[index++] = key.q;
+                data.caves[index++] = key.r;
+            }
         }
 
         private void RestoreGeology(Asteroid rock, RunArchive.Body data, int stride, int archiveVersion)
@@ -86,95 +113,25 @@ namespace Undergrid.Expedition
                     rock.AssignSlot(cell, (data.support[i + 1], data.support[i + 2]));
                 }
             for (int i = 0; i + 1 < data.excavated.Length; i += 2)
+            {
                 rock.Excavated.Add((data.excavated[i], data.excavated[i + 1]));
-
-            RestoreCaves(rock, data.caves, archiveVersion);
-        }
-
-        private void PackGeology(Asteroid body)
-        {
-#if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
-            using var timing = ExpeditionPhaseTimings.Measure(ExpeditionPhaseTimings.Phase.Pack);
-#elif UNITY_EDITOR || DEVELOPMENT_BUILD
-            using var profile = ExpeditionProfiler.PackGeology.Auto();
-#endif
-            body.PackedGeology = CaptureGeology(body);
-            body.ForgetLiveCells();
-        }
-
-        private void UnpackGeology(Asteroid body)
-        {
-#if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
-            using var timing = ExpeditionPhaseTimings.Measure(ExpeditionPhaseTimings.Phase.Unpack);
-#elif UNITY_EDITOR || DEVELOPMENT_BUILD
-            using var profile = ExpeditionProfiler.UnpackGeology.Auto();
-#endif
-            if (body.PackedGeology == null) return;
-            BeginReading(body);
-            while (body.Reading.MoveNext()) { }
-            EndReading(body);
-        }
-
-        private static void EndReading(Asteroid body)
-        {
-            body.Reading.Dispose();
-            body.Reading = null;
-            body.PackedGeology = null;
-        }
-
-        private void BeginReading(Asteroid body)
-        {
-            body.Reading ??= ReadCells(body, body.PackedGeology, 4, 7).GetEnumerator();
-        }
-
-        private Asteroid _warming;
-
-        private void Preload()
-        {
-#if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
-            using var timing = ExpeditionPhaseTimings.Measure(ExpeditionPhaseTimings.Phase.Preload);
-#elif UNITY_EDITOR || DEVELOPMENT_BUILD
-            using var profile = ExpeditionProfiler.PreloadGeology.Auto();
-#endif
-            if (!_warming || _warming.PackedGeology == null) return;
-            long start = System.Diagnostics.Stopwatch.GetTimestamp();
-            BeginReading(_warming);
-            do
-            {
-                if (_warming.Reading.MoveNext()) continue;
-                EndReading(_warming);
-                _warming = null;
-                break;
-            } while (Elapsed(start) < 1.25);
-        }
-
-        private static int[] CaptureCaves(Asteroid body)
-        {
-            if (body.Caves.Count == 0) return null;
-            var coordinates = new int[body.Caves.Count * 2];
-            int i = 0;
-            foreach (var key in body.Caves)
-            {
-                coordinates[i++] = key.q;
-                coordinates[i++] = key.r;
+                if ((i & 255) == 254) yield return 0;
             }
-            return coordinates;
-        }
-
-        private void RestoreCaves(Asteroid body, int[] coordinates, int version)
-        {
-            if (coordinates != null)
+            if (data.caves != null)
             {
-                for (int i = 0; i + 1 < coordinates.Length; i += 2)
-                    body.Caves.Add((coordinates[i], coordinates[i + 1]));
-                return;
+                for (int i = 0; i + 1 < data.caves.Length; i += 2)
+                {
+                    rock.Caves.Add((data.caves[i], data.caves[i + 1]));
+                    if ((i & 255) == 254) yield return 0;
+                }
+                yield break;
             }
-            if (version >= 7 || !body.HasTunnels || body.Slots.Count == 0) return;
+            if (archiveVersion >= 7 || !rock.HasTunnels || rock.Slots.Count == 0) yield break;
 
             // В версии 6 пещеры не сохранялись. Восстанавливаем фон в пустых
             // промежутках между стенками, отсекая наружную часть контура.
             int minQ = int.MaxValue, minR = int.MaxValue, maxQ = int.MinValue, maxR = int.MinValue;
-            foreach (var key in body.Slots.Keys)
+            foreach (var key in rock.Slots.Keys)
             {
                 minQ = Mathf.Min(minQ, key.q);
                 minR = Mathf.Min(minR, key.r);
@@ -185,9 +142,9 @@ namespace Undergrid.Expedition
             for (int r = minR; r <= maxR; r++)
             {
                 var key = (q, r);
-                if (!body.Slots.ContainsKey(key) &&
-                    HexConnectivity.SupportsBacking(key, body.Slots.ContainsKey, _ => true, BackingGap))
-                    body.Caves.Add(key);
+                if (!rock.Slots.ContainsKey(key) &&
+                    HexConnectivity.SupportsBacking(key, rock.Slots.ContainsKey, _ => true, BackingGap))
+                    rock.Caves.Add(key);
             }
         }
     }

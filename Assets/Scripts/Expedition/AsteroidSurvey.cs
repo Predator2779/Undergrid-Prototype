@@ -38,16 +38,51 @@ namespace Undergrid.Expedition
             _scanEnd = source._scanEnd;
         }
 
-        internal void LoadVisuals(Asteroid body)
+        private System.Collections.Generic.HashSet<(int q, int r)>.Enumerator _excavations;
+        private bool _restoring;
+        internal bool NeedsUpload => _maskDirty;
+
+        private void CreateMaterial()
         {
-            if (Material) return;
             Material = new Material(_shader);
             Material.SetFloat("_ExcavationExtent", Extent);
             Material.SetFloat(HasExcavation, 0f);
             Material.SetColor("_ShellTint", Tint);
-            foreach (var key in body.Excavated) MarkExcavation(body.Layout.Center(key));
+        }
+
+        internal bool PrepareVisuals(Asteroid body)
+        {
+            if (!Material)
+            {
+                CreateMaterial();
+                _excavations = body.Excavated.GetEnumerator();
+                _restoring = true;
+            }
+            if (_restoring)
+            {
+                for (int i = 0; i < 32; i++)
+                {
+                    if (!_excavations.MoveNext())
+                    {
+                        _excavations.Dispose();
+                        _excavations = default;
+                        _restoring = false;
+                        break;
+                    }
+                    MarkExcavation(body.Layout.Center(_excavations.Current));
+                }
+                if (_restoring || _maskDirty) return false;
+            }
+            if (!_maskDirty) return true;
             ApplyExcavation();
-            Draw();
+            return false;
+        }
+
+        internal void LoadVisuals(Asteroid body)
+        {
+            if (Material) return;
+            CreateMaterial();
+            foreach (var key in body.Excavated) MarkExcavation(body.Layout.Center(key));
         }
 
         private void AllocateMask()
@@ -58,7 +93,6 @@ namespace Undergrid.Expedition
                 wrapMode = TextureWrapMode.Clamp
             };
             _mask.SetPixels32(new Color32[_resolution * _resolution]);
-            _mask.Apply(false);
             Material.SetTexture(Excavation, _mask);
             Material.SetFloat(HasExcavation, 1f);
         }
@@ -87,7 +121,7 @@ namespace Undergrid.Expedition
 
         }
 
-        private void ApplyExcavation()
+        internal void ApplyExcavation()
         {
             if (!_maskDirty) return;
             _mask.Apply(false);
@@ -119,7 +153,6 @@ namespace Undergrid.Expedition
         internal void Draw()
         {
             if (!Material) return;
-            ApplyExcavation();
             if (_scanEnd == 0) return;
             float growth = Mathf.SmoothStep(0, 1, Mathf.Clamp01((Time.time - _scanStart) / GrowTime));
             float fade = Mathf.SmoothStep(0, 1, Mathf.Clamp01((_scanEnd - Time.time) / FadeTime));
@@ -131,6 +164,9 @@ namespace Undergrid.Expedition
         {
             Object.Destroy(Material);
             Object.Destroy(_mask);
+            _excavations.Dispose();
+            _excavations = default;
+            _restoring = false;
             Material = null;
             _mask = null;
             _maskDirty = false;

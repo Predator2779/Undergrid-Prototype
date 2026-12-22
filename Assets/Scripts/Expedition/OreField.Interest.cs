@@ -12,10 +12,8 @@ namespace Undergrid.Expedition
         private const float LargeDetailKeepSeconds = 9f;
         private const float LargeBodyRadius = 22f;
         private const int SectionThreshold = 1200;
-        private const int MeshBuildsPerRefresh = 3;
         private Vector2 _viewCenter, _viewRight, _viewUp, _viewHalfSize;
         private float _observerLead, _carrierLead;
-        private readonly List<(Asteroid rock, float distance, bool immediate)> _detailsNeeded = new();
 
         private readonly List<(Asteroid rock, Vector2 center, float radius, Vector2 velocity)> _collisionNeighbors = new();
 
@@ -72,11 +70,7 @@ namespace Undergrid.Expedition
             bool useViewport = _viewHalfSize.x > 0 && (_viewCenter - _observer).sqrMagnitude <= 50f * 50f;
             CollectCollisionNeighbors(now);
             _simulation.Clear();
-            _detailsNeeded.Clear();
-            int packed = 0;
             float preloadDistance = Mathf.Max(_viewHalfSize.magnitude + 35, 70);
-            float closest = float.PositiveInfinity;
-            _warming = null;
 
             foreach (Asteroid body in _bodies)
             {
@@ -92,56 +86,36 @@ namespace Undergrid.Expedition
                 float clearance = Mathf.Sqrt(Mathf.Min(observerDistance, carrierDistance)) - radius;
                 bool preload = (radius > LargeBodyRadius || body.Slots.Count >= SectionThreshold ||
                     body.PackedGeology?.diameters?.Length >= SectionThreshold) && clearance < preloadDistance;
-                if (preload && body.PackedGeology != null && clearance < closest)
-                {
-                    closest = clearance;
-                    _warming = body;
-                }
-                if (!preload && body.Reading != null)
-                {
-                    body.Reading.Dispose();
-                    body.Reading = null;
-                    body.ForgetLiveCells();
-                }
-                if (!near || !approaching && preload && body.PackedGeology != null && clearance > ImmediateRange)
+                if (!near)
                 {
                     body.SetFieldActive(false);
-                    float keep = radius > LargeBodyRadius ? LargeDetailKeepSeconds : DetailKeepSeconds;
-                    if (now - body.DormantSince > keep)
+                    if (preload && body.PackedGeology != null)
                     {
-                        if (body.Geometry != null) body.ReleaseDetail();
-                        if (!preload && packed < 4 && body.PackedGeology == null && !body.IsContractSample)
-                        {
-                            PackGeology(body);
-                            packed++;
-                        }
+                        Schedule(body, StreamTask.Prepare, StreamPriority.Background).Activate = false;
+                        continue;
                     }
+                    float keep = radius > LargeBodyRadius ? LargeDetailKeepSeconds : DetailKeepSeconds;
+                    bool pack = !preload && body.PackedGeology == null && !body.IsContractSample;
+                    if (now - body.DormantSince > keep && (body.Geometry != null || pack))
+                        Schedule(body, StreamTask.Retire, StreamPriority.Background).Pack = pack;
+                    else CancelRequest(body);
                     continue;
                 }
 
-                bool immediate = approaching || observerDistance < Square(radius + ImmediateRange + _observerLead) ||
-                    carrierDistance < Square(radius + ImmediateRange + _carrierLead);
-                if (body.Geometry == null && (!immediate || radius > LargeBodyRadius))
+                bool visible = !useViewport || inView;
+                if (body.Geometry == null)
                 {
                     body.SetFieldActive(false);
-                    _detailsNeeded.Add((body, Mathf.Min(observerDistance, carrierDistance), immediate));
+                    bool contact = clearance <= 2.5f + Mathf.Max(_observerLead, _carrierLead) ||
+                        body.Body == _collisionTow || body.Body == _collisionSupport;
+                    var work = Schedule(body, StreamTask.Prepare, contact ? StreamPriority.Contact : StreamPriority.Nearby);
+                    work.Activate = true;
+                    work.Visible = visible;
                     continue;
                 }
-
-                Activate(body, center, now, !useViewport || inView);
-            }
-
-            _detailsNeeded.Sort((left, right) => left.immediate != right.immediate
-                ? (left.immediate ? -1 : 1)
-                : left.distance.CompareTo(right.distance));
-            for (int i = 0; i < Mathf.Min(MeshBuildsPerRefresh, _detailsNeeded.Count); i++)
-            {
-                Asteroid body = _detailsNeeded[i].rock;
-                bool large = body.RenderRadius > LargeBodyRadius || body.Slots.Count >= SectionThreshold;
-                if (large && i != 0) break;
-                Vector2 center = PositionOf(body, now);
-                Activate(body, center, now, !useViewport || InViewport(center, body.RenderRadius, viewportMargin));
-                if (large) break;
+                if (_requests.TryGetValue(body, out var pending) && pending.Value.Task == StreamTask.Retire)
+                    CancelRequest(body);
+                Activate(body, center, now, visible);
             }
         }
 

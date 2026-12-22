@@ -219,6 +219,11 @@ namespace Undergrid.Expedition
         {
             AdvanceRecoverySave(false);
             if (!_running) return;
+            if (_field.WaitingForSurface)
+            {
+                _field.PumpRegions();
+                return;
+            }
             if (_music) _music.volume = RunMenu.Music;
             if (Time.time >= _nextSimulation)
             {
@@ -230,6 +235,7 @@ namespace Undergrid.Expedition
                 RefreshCampaignSite();
             }
             if (!MenuOpen && !_port.IsOpen) _field.PumpRegions();
+            if (_field.WaitingForSurface) return;
             UpdateAssignments();
             UpdateCampaignDiscovery();
             if (_port.IsOpen)

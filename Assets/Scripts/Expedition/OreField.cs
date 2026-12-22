@@ -71,15 +71,17 @@ namespace Undergrid.Expedition
 
         internal void SetSimulationOrigin(Vector2 observer, Vector2 carrier)
         {
+            long started = StartStreamStep();
             _observer = observer;
             _carrier = carrier;
             if (_world.Streamed) PopulateNearbyRegions(observer, carrier);
             RefreshInterest();
+            EndStreamStep(started, true);
         }
 
         private void BuildGeometry(Asteroid body, Vector2? localFocus = null)
         {
-            UnpackGeology(body);
+            Debug.Assert(body.PackedGeology == null);
             body.Survey.LoadVisuals(body);
             body.Geometry = new AsteroidGeometry(body.gameObject, body.Survey.Material,
                 body.RenderRadius > LargeBodyRadius || body.Slots.Count >= SectionThreshold, body.CellScale);
@@ -124,6 +126,7 @@ namespace Undergrid.Expedition
 
         internal void RestoreBodies(List<RunArchive.Body> saved, int archiveVersion)
         {
+            ResetStreaming();
             foreach (Asteroid old in _bodies)
             {
                 old.gameObject.SetActive(false);
@@ -359,6 +362,7 @@ namespace Undergrid.Expedition
             root.transform.SetParent(transform, false);
             root.transform.SetPositionAndRotation(position, rotation);
             var piece = root.AddComponent<Asteroid>();
+            piece.Field = this;
             piece.Layout = layout;
             piece.Profile = profile;
             piece.DisplayName = RockNames[profile];
@@ -502,6 +506,7 @@ namespace Undergrid.Expedition
             if (cell == null || !cell.Active || !cell.Owner || cell.Owner.IsContractSample || sortie.OnBoard) return false;
             ElementDefinition material = cell.Material;
 
+            long started = StartStreamStep();
             Asteroid source = cell.Owner;
             if (material.Value > 0) RemainingOre -= cell.Yield;
             cell.Active = false;
@@ -517,6 +522,7 @@ namespace Undergrid.Expedition
             if (source.Slots.Count == 0) RemoveBody(source);
             else if (IsLocallyConnected(source, cell)) source.ApplyCut(cell, MassOf(cell));
             else Split(source, cell);
+            EndStreamStep(started, true);
             return true;
         }
 
@@ -544,6 +550,7 @@ namespace Undergrid.Expedition
                 return;
             }
 
+            CancelRequest(source);
             // У всех фрагментов остаётся исходная локальная сетка, включая поворот и положение гексов.
             var fragments = new List<Asteroid> { source };
             for (int i = 1; i < groups.Count; i++)
@@ -589,6 +596,7 @@ namespace Undergrid.Expedition
         internal bool RemoveBody(Asteroid piece)
         {
             if (!_bodies.Remove(piece)) return false;
+            CancelRequest(piece);
             _simulation.Remove(piece);
             if (piece.PackedGeology != null) RemainingOre -= piece.OreCount;
             foreach (RockCell cell in piece.Cells.Values)

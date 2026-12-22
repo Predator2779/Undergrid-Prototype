@@ -20,6 +20,7 @@ namespace Undergrid.Expedition
         internal HashSet<(int q, int r)> Excavated = new();
         internal HashSet<(int q, int r)> Caves = new();
         internal ChunkConnectivity Connectivity;
+        internal OreField Field;
         internal IEnumerator<int> Reading;
         internal RunArchive.Body PackedGeology { get; set; }
         internal AsteroidSurvey Survey { get; set; }
@@ -167,9 +168,21 @@ namespace Undergrid.Expedition
 
         private void LateUpdate()
         {
-            RefreshGeometry();
-            Geometry?.LoadPendingSections(this, _backingGap);
+            if (_meshDirty && Geometry != null && Time.time >= _nextMeshUpdate)
+            {
+                long started = Field.StartStreamStep();
+                RefreshGeometry();
+                Field.EndStreamStep(started, true);
+            }
+            if (Survey.NeedsUpload || Geometry?.HasPending == true) Field.QueueDetail(this);
             Survey.Draw();
+        }
+
+        internal bool AdvanceDetail()
+        {
+            if (Survey.NeedsUpload) Survey.ApplyExcavation();
+            else Geometry?.StepSection(_backingGap);
+            return Geometry?.HasPending == true;
         }
 
         private void RefreshGeometry()

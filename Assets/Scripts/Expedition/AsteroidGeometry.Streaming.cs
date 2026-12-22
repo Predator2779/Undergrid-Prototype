@@ -18,9 +18,7 @@ namespace Undergrid.Expedition
         private bool _inFlight;
         private Vector2 _view, _ship;
         private float _range;
-        private static int _frame;
-        private static double _spent;
-        private const double FrameBudgetMs = 3;
+        private int _gap;
 
         private void BeginStreaming(Asteroid body, Vector2? focus, int gap)
         {
@@ -31,16 +29,9 @@ namespace Undergrid.Expedition
 #endif
             ClearChunks();
             _body = body;
+            _gap = gap;
             Vector2 near = focus ?? _view;
             UpdateWindow(near, focus ?? _ship, _range > 0 ? _range : 24);
-            // При загрузке у самой поверхности и после раскола опора нужна уже на первом шаге физики.
-            while (_pendingSections.Count > 0)
-            {
-                var section = _pendingSections.Peek();
-                if (Distance(section) > Square(_sectionSize * 0.71f + 2.5f)) break;
-                _pendingSections.Dequeue();
-                BuildSection(section, gap, true, true);
-            }
         }
 
         internal void UpdateWindow(Vector2 view, Vector2 ship, float range)
@@ -57,15 +48,25 @@ namespace Undergrid.Expedition
             foreach (var key in _loaded)
                 if (!_wanted.Contains(key) && Distance(key) > Square(range + margin + 2 * _sectionSize))
                     _order.Add(key);
-            foreach (var key in _order) Retire(key);
+            _retiring.Clear();
+            foreach (var key in _order) _retiring.Enqueue(key);
+            if (_step != SectionStep.Select && !_wanted.Contains(_preparedKey)) CancelPending();
             _order.Clear();
             foreach (var key in _wanted)
                 if (!_loaded.Contains(key)) _order.Add(key);
             foreach (var key in _coarse)
                 if (_wanted.Contains(key) && NeedsDetail(key)) _order.Add(key);
             _order.Sort((a, b) => Distance(a).CompareTo(Distance(b)));
+            // При восстановлении, расколе и быстром сближении опора нужна до следующего шага физики.
+            float urgent = Square(_sectionSize * 0.71f + 2.5f);
+            if (_order.Count != 0 && Distance(_order[0]) <= urgent) CancelPending();
             _pendingSections.Clear();
-            foreach (var key in _order) _pendingSections.Enqueue(key);
+            foreach (var key in _order)
+            {
+                if (_step != SectionStep.Select && key == _preparedKey) continue;
+                if (Distance(key) <= urgent) BuildSection(key, _gap, true, true);
+                else _pendingSections.Enqueue(key);
+            }
         }
 
         private static float Square(float x) => x * x;
@@ -106,6 +107,10 @@ namespace Undergrid.Expedition
 
         private void ClearChunks()
         {
+            _generation++;
+            _step = SectionStep.Select;
+            _retiring.Clear();
+            _pendingSections.Clear();
             _batch.Dispose();
             _inFlight = false;
             _wanted.Clear();
@@ -123,7 +128,45 @@ namespace Undergrid.Expedition
             _sections.Clear();
         }
 
-        internal void LoadPendingSections(Asteroid body, int gap)
+        private readonly Queue<Vector2Int> _retiring = new();
+        private int _generation, _preparedGeneration;
+        private Vector2Int _preparedKey;
+        private enum SectionStep { Select, Collider, Mesh, Upload }
+        private SectionStep _step;
+
+        internal bool HasPending => _streaming && (_step != SectionStep.Select ||
+            _pendingSections.Count != 0 || _retiring.Count != 0);
+
+        internal void CancelPending()
+        {
+            _generation++;
+            if (_step == SectionStep.Select) return;
+            if (_inFlight)
+            {
+                _batch.Dispose();
+                _inFlight = false;
+            }
+            _step = SectionStep.Select;
+            // При отмене обновления оболочки оставляем прежний меш до следующего окна.
+            if (!_wanted.Contains(_preparedKey)) Retire(_preparedKey);
+            else if (!_coarse.Contains(_preparedKey) && !_loaded.Contains(_preparedKey) && _physics.Remove(_preparedKey, out var partial))
+            {
+                partial.enabled = false;
+                Object.Destroy(partial);
+            }
+            if (_wanted.Contains(_preparedKey)) _pendingSections.Enqueue(_preparedKey);
+        }
+
+        internal bool ReleaseSection()
+        {
+            CancelPending();
+            using var keys = _loaded.GetEnumerator();
+            if (!keys.MoveNext()) return false;
+            Retire(keys.Current);
+            return true;
+        }
+
+        internal void StepSection(int gap)
         {
 #if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
             using var timing = ExpeditionPhaseTimings.Measure(ExpeditionPhaseTimings.Phase.PendingSections);
@@ -131,36 +174,43 @@ namespace Undergrid.Expedition
             using var profile = ExpeditionProfiler.PendingSections.Auto();
 #endif
             if (!_streaming) return;
-            if (_frame != Time.frameCount)
+            if (_step != SectionStep.Select && (_preparedGeneration != _generation || !_wanted.Contains(_preparedKey)))
+                CancelPending();
+            switch (_step)
             {
-                _frame = Time.frameCount;
-                _spent = 0;
+                case SectionStep.Collider:
+                    ApplyCollider(_preparedKey);
+                    _step = SectionStep.Mesh;
+                    return;
+                case SectionStep.Mesh:
+                    PublishSection(_preparedKey, false);
+                    _step = _inFlight ? SectionStep.Upload : SectionStep.Select;
+                    return;
+                case SectionStep.Upload:
+                    if (!_batch.Ready) return;
+                    FinishMesh();
+                    _step = SectionStep.Select;
+                    return;
             }
-            long start = System.Diagnostics.Stopwatch.GetTimestamp();
-            if (_inFlight)
+            if (_retiring.Count != 0)
             {
-                if (!_batch.Ready) return;
-                FinishMesh();
+                var key = _retiring.Dequeue();
+                if (!_wanted.Contains(key)) Retire(key);
+                return;
             }
-            int count = 0;
-            while (_pendingSections.Count > 0 && count++ < 6)
+            if (_pendingSections.Count == 0) return;
+            Vector2Int section = _pendingSections.Dequeue();
+            if (!_wanted.Contains(section) || _loaded.Contains(section) && !_coarse.Contains(section)) return;
+            if (!NeedsDetail(section))
             {
-                if (_spent + Milliseconds(start) >= FrameBudgetMs && Application.isPlaying) break;
-                Vector2Int section = _pendingSections.Dequeue();
-                if (_loaded.Contains(section) && !_coarse.Contains(section)) continue;
-                if (!NeedsDetail(section))
-                {
-                    BuildDistantShell(section);
-                    continue;
-                }
-                BuildSection(section, gap, true, !Application.isPlaying);
-                if (_inFlight) break;
+                BuildDistantShell(section);
+                return;
             }
-            _spent += Milliseconds(start);
+            _preparedKey = section;
+            _preparedGeneration = _generation;
+            CollectSection(section, gap, true);
+            _step = SectionStep.Collider;
         }
-
-        private static double Milliseconds(long start) => (System.Diagnostics.Stopwatch.GetTimestamp() - start)
-            * 1000d / System.Diagnostics.Stopwatch.Frequency;
 
         private void BuildDistantShell(Vector2Int section)
         {
@@ -226,11 +276,8 @@ namespace Undergrid.Expedition
 #endif
             _inFlight = false;
             var key = _batch.Key;
-            if (!_loaded.Contains(key))
-            {
-                _batch.Dispose();
-                return;
-            }
+            _loaded.Add(key);
+            _coarse.Remove(key);
             if (!_sections.TryGetValue(key, out var mesh))
                 _sections.Add(key, mesh = new MeshSection(_root, _material, true));
             mesh.Upload(_batch);
@@ -242,8 +289,13 @@ namespace Undergrid.Expedition
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             using var profile = ExpeditionProfiler.BuildSection.Auto();
 #endif
-            _loaded.Add(section);
-            _coarse.Remove(section);
+            CollectSection(section, gap, physics);
+            if (physics) ApplyCollider(section);
+            PublishSection(section, immediate);
+        }
+
+        private void CollectSection(Vector2Int section, int gap, bool physics)
+        {
             _faces.Clear();
             _edges.Clear();
             HexLayout layout = _body.Layout;
@@ -277,14 +329,19 @@ namespace Undergrid.Expedition
                         HexConnectivity.SupportsBacking(key, solid, Void, gap * 2))) AddBacking(layout, key, point);
                 }
             }
-            if (physics) ApplyCollider(section);
+        }
+
+        private void PublishSection(Vector2Int section, bool immediate)
+        {
             if (_faces.Count == 0)
             {
+                _loaded.Add(section);
+                _coarse.Remove(section);
                 if (_sections.Remove(section, out var old)) old.Release();
                 return;
             }
             _batch.Begin(section, _faces, immediate);
-            if (_batch.Ready) FinishMesh();
+            if (immediate) FinishMesh();
             else _inFlight = true;
         }
 
@@ -358,6 +415,7 @@ namespace Undergrid.Expedition
         internal void MarkCut(Asteroid body, RockCell cell, int gap)
         {
             if (!_streaming) return;
+            CancelPending();
             Mark(cell.Key);
             if (cell.ExtraSlots != null)
                 foreach (var key in cell.ExtraSlots) Mark(key);
@@ -392,7 +450,7 @@ namespace Undergrid.Expedition
                 Rebuild(body, gap);
                 return;
             }
-            if (_inFlight) FinishMesh();
+            CancelPending();
             foreach (var key in _dirtySections)
                 if (_loaded.Contains(key)) BuildSection(key, gap, _collisionDirty.Contains(key), true);
             _dirtySections.Clear();

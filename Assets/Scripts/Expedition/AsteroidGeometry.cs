@@ -135,7 +135,7 @@ namespace Undergrid.Expedition
                 Object.Destroy(_mesh);
             }
         }
-        private static readonly Dictionary<Vector2Int, Vector2Int> _edges = new();
+        private readonly Dictionary<Vector2Int, Vector2Int> _edges = new();
         private static readonly HashSet<RockCell> _exposed = new();
         private PolygonCollider2D _collider;
         private readonly List<SurfaceContour> _contours = new();
