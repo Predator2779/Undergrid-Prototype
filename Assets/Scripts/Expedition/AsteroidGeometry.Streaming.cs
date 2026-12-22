@@ -187,7 +187,7 @@ namespace Undergrid.Expedition
                     _step = _inFlight ? SectionStep.Upload : SectionStep.Select;
                     return;
                 case SectionStep.Upload:
-                    if (!_batch.Ready) return;
+                    if (!_batch.Advance()) return;
                     FinishMesh();
                     _step = SectionStep.Select;
                     return;
@@ -240,7 +240,7 @@ namespace Undergrid.Expedition
                 }
             }
             if (SingleBuffers.Vertices.Count == 0) return;
-            var mesh = new MeshSection(_root, _material, true);
+            var mesh = new MeshSection(_root, _resources, _material, true);
             _sections.Add(section, mesh);
             mesh.Upload(SingleBuffers);
             mesh.SetVisible(_visible);
@@ -279,7 +279,7 @@ namespace Undergrid.Expedition
             _loaded.Add(key);
             _coarse.Remove(key);
             if (!_sections.TryGetValue(key, out var mesh))
-                _sections.Add(key, mesh = new MeshSection(_root, _material, true));
+                _sections.Add(key, mesh = new MeshSection(_root, _resources, _material, true));
             mesh.Upload(_batch);
             mesh.SetVisible(_visible);
         }

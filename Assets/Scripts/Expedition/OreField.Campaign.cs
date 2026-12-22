@@ -52,6 +52,9 @@ namespace Undergrid.Expedition
             foreach (Asteroid other in _bodies)
                 if (Overlaps(point, radius, SectorWrap.Nearest(PositionOf(other), point, _sectorRadius), other.RenderRadius, 4f))
                     return false;
+            foreach (var data in _stored)
+                if (Overlaps(point, radius, SectorWrap.Nearest(StoredPosition(data, Time.time), point, _sectorRadius), data.renderRadius, 4f))
+                    return false;
             foreach (var deposit in _deposits)
                 if (Overlaps(point, radius, SectorWrap.Nearest(deposit.point, point, _sectorRadius),
                     deposit.cells * deposit.pitch * 1.15f, 3f)) return false;

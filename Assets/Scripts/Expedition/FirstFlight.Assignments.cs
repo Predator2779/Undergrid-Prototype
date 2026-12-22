@@ -172,6 +172,12 @@ namespace Undergrid.Expedition
                         nearest = distance;
                         _surveyTarget = body;
                     }
+                    var stored = _field.StoredCrystal(_port.Dock, nearest);
+                    if (stored.HasValue)
+                    {
+                        _surveyTarget = null;
+                        return stored;
+                    }
                 }
                 return _surveyTarget ? _field.PositionOf(_surveyTarget) : null;
             }

@@ -21,6 +21,7 @@ namespace Undergrid.Expedition
         internal HashSet<(int q, int r)> Caves = new();
         internal ChunkConnectivity Connectivity;
         internal OreField Field;
+        internal int BodyId;
         internal IEnumerator<int> Reading;
         internal RunArchive.Body PackedGeology { get; set; }
         internal AsteroidSurvey Survey { get; set; }
@@ -78,9 +79,47 @@ namespace Undergrid.Expedition
         internal int Profile { get; set; }
         internal string DisplayName { get; set; }
         public Rigidbody2D Body { get; private set; }
-        internal Vector2 DriftVelocity => gameObject.activeSelf ? Body.linearVelocity : _distantVelocity;
+        internal bool ImageOnly { get; private set; }
+        internal bool KeepPhysics = true;
+        private Vector2 _imageCenter;
+        private float _imageAngle, _imageTime;
+
+        internal void SetImageOnly(bool value)
+        {
+            if (value == ImageOnly) return;
+            if (value)
+            {
+                _distantVelocity = Body.linearVelocity;
+                _distantSpin = Body.angularVelocity;
+                _imageCenter = Body.worldCenterOfMass;
+                _imageAngle = Body.rotation;
+                _imageTime = Time.time;
+                Body.simulated = false;
+            }
+            else
+            {
+                MoveImage();
+                Body.simulated = true;
+                Body.linearVelocity = _distantVelocity;
+                Body.angularVelocity = _distantSpin;
+            }
+            ImageOnly = value;
+        }
+
+        private void MoveImage()
+        {
+            float elapsed = Time.time - _imageTime;
+            float angle = _imageAngle + elapsed * _distantSpin;
+            Quaternion rotation = Quaternion.Euler(0, 0, angle);
+            Vector2 position = _imageCenter + elapsed * _distantVelocity - (Vector2)(rotation * Body.centerOfMass);
+            Body.position = position;
+            Body.rotation = angle;
+            transform.SetPositionAndRotation(position, rotation);
+        }
+
+        internal Vector2 DriftVelocity => gameObject.activeSelf && !ImageOnly ? Body.linearVelocity : _distantVelocity;
         internal float DormantSince { get; private set; }
-        internal float DriftSpin => gameObject.activeSelf ? Body.angularVelocity : _distantSpin;
+        internal float DriftSpin => gameObject.activeSelf && !ImageOnly ? Body.angularVelocity : _distantSpin;
         public int Value { get; private set; }
         public int OreCount { get; private set; }
         public float Radius { get; private set; }
@@ -104,6 +143,7 @@ namespace Undergrid.Expedition
             if (gameObject.activeSelf == active) return;
             if (!active)
             {
+                SetImageOnly(false);
                 _distantVelocity = Body.linearVelocity;
                 _distantSpin = Body.angularVelocity;
                 DormantSince = Time.time;
@@ -168,6 +208,7 @@ namespace Undergrid.Expedition
 
         private void LateUpdate()
         {
+            if (ImageOnly) MoveImage();
             if (_meshDirty && Geometry != null && Time.time >= _nextMeshUpdate)
             {
                 long started = Field.StartStreamStep();

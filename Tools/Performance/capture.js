@@ -5,7 +5,8 @@
     "wallMs", "frame", "gameSeconds", "x", "y", "speed", "cameraHalfHeight", "fuel",
     "allBodies", "activeBodies", "fixedSteps", "boost", "parked", "sectorRadius", "wasmReservedBytes",
     "previousStreamMs", "previousMaxStepMs", "previousImmediateMs", "previousQueueSize", "previousOldestFrames",
-    "searches", "indexedMs", "scanMs", "misses", "examined", "candidates"
+    "searches", "indexedMs", "scanMs", "misses", "examined", "candidates",
+    "live", "visible", "ccd", "contacts", "poolHits", "managed", "collections", "physicsNs", "allocBytes"
   ];
   const phaseColumns = [
     "frame", "interest", "regions", "selectDeposit", "planRegion", "generate", "pack",
@@ -74,7 +75,7 @@
 
   // Сигнал пришёл из LateUpdate Expedition. RAF сам по себе не подтверждает работу игры.
   window.undergridPerformanceFrame = function (frame, gameSeconds, x, y, speed, zoom, fuel,
-    allBodies, activeBodies, fixedSteps, boost, parked, sectorRadius, wasmReservedBytes, streamMs, stepMs, immediateMs, queueSize, ageFrames, searches, indexedMs, scanMs, misses, examined, candidates) {
+    allBodies, activeBodies, fixedSteps, boost, parked, sectorRadius, wasmReservedBytes, streamMs, stepMs, immediateMs, queueSize, ageFrames, searches, indexedMs, scanMs, misses, examined, candidates, live, visible, ccd, contacts, poolHits, managed, collections, physicsNs, allocBytes) {
     const run = capture;
     if (!run || run.startedAt === undefined || run.finished !== undefined) return;
     if (run.sampleCount === capacity) {
@@ -110,6 +111,15 @@
     samples[offset + 23] = misses ?? 0;
     samples[offset + 24] = examined ?? 0;
     samples[offset + 25] = candidates ?? 0;
+    samples[offset + 26] = live ?? -1;
+    samples[offset + 27] = visible ?? -1;
+    samples[offset + 28] = ccd ?? -1;
+    samples[offset + 29] = contacts ?? -1;
+    samples[offset + 30] = poolHits ?? -1;
+    samples[offset + 31] = managed ?? -1;
+    samples[offset + 32] = collections ?? -1;
+    samples[offset + 33] = physicsNs ?? -1;
+    samples[offset + 34] = allocBytes ?? -1;
   };
 
   window.undergridPerformancePhases = function (frame) {

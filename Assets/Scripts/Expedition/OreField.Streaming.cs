@@ -222,6 +222,7 @@ namespace Undergrid.Expedition
         {
             if (!rock || rock.Geometry != null) return;
             Track(rock);
+            rock.KeepPhysics = true;
             var work = Schedule(rock, StreamTask.Prepare, StreamPriority.Contact);
             work.Activate = true;
             work.Visible = true;

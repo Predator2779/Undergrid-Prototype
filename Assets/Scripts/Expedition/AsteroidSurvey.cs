@@ -40,21 +40,34 @@ namespace Undergrid.Expedition
 
         private System.Collections.Generic.HashSet<(int q, int r)>.Enumerator _excavations;
         private bool _restoring;
+        internal bool Scanning => _scanEnd > Time.time;
         internal bool NeedsUpload => _maskDirty;
 
-        private void CreateMaterial()
+        private Asteroid _owner;
+        private bool _shared;
+
+        private void CreateMaterial(Asteroid body)
         {
-            Material = new Material(_shader);
+            _owner = body;
+            Material = body.Field.Surfaces.Shell(_shader, Tint);
+            _shared = true;
+            if (Scanning) MakeLocal();
+        }
+
+        private void MakeLocal()
+        {
+            if (!_shared) return;
+            _shared = false;
+            Material = new Material(Material);
             Material.SetFloat("_ExcavationExtent", Extent);
-            Material.SetFloat(HasExcavation, 0f);
-            Material.SetColor("_ShellTint", Tint);
+            _owner.Geometry?.SetMaterial(Material);
         }
 
         internal bool PrepareVisuals(Asteroid body)
         {
             if (!Material)
             {
-                CreateMaterial();
+                CreateMaterial(body);
                 _excavations = body.Excavated.GetEnumerator();
                 _restoring = true;
             }
@@ -81,18 +94,20 @@ namespace Undergrid.Expedition
         internal void LoadVisuals(Asteroid body)
         {
             if (Material) return;
-            CreateMaterial();
+            CreateMaterial(body);
             foreach (var key in body.Excavated) MarkExcavation(body.Layout.Center(key));
         }
 
         private void AllocateMask()
         {
+            MakeLocal();
             _mask = new Texture2D(_resolution, _resolution, TextureFormat.RGBA32, false, true)
             {
                 filterMode = FilterMode.Bilinear,
                 wrapMode = TextureWrapMode.Clamp
             };
-            _mask.SetPixels32(new Color32[_resolution * _resolution]);
+            var pixels = _mask.GetRawTextureData<Color32>();
+            for (int i = 0; i < pixels.Length; i++) pixels[i] = default;
             Material.SetTexture(Excavation, _mask);
             Material.SetFloat(HasExcavation, 1f);
         }
@@ -147,13 +162,16 @@ namespace Undergrid.Expedition
 
         internal void ShowTool(Vector2 center, float progress, float flash = 0)
         {
-            if (Material) Material.SetVector(Tool, new Vector4(center.x, center.y, progress, flash));
+            if (!Material || (_shared && progress == 0 && flash == 0)) return;
+            MakeLocal();
+            Material.SetVector(Tool, new Vector4(center.x, center.y, progress, flash));
         }
 
         internal void Draw()
         {
             if (!Material) return;
             if (_scanEnd == 0) return;
+            MakeLocal();
             float growth = Mathf.SmoothStep(0, 1, Mathf.Clamp01((Time.time - _scanStart) / GrowTime));
             float fade = Mathf.SmoothStep(0, 1, Mathf.Clamp01((_scanEnd - Time.time) / FadeTime));
             Material.SetVector(Scan, new Vector4(_scanCenter.x, _scanCenter.y, _scanRadius * growth, fade));
@@ -162,7 +180,9 @@ namespace Undergrid.Expedition
 
         internal void Release()
         {
-            Object.Destroy(Material);
+            if (!_shared) Object.Destroy(Material);
+            _owner = null;
+            _shared = false;
             Object.Destroy(_mask);
             _excavations.Dispose();
             _excavations = default;

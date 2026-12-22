@@ -21,7 +21,16 @@ namespace Undergrid.Expedition
         private readonly float _sectionSize;
 
         private readonly GameObject _root;
-        private readonly Material _material;
+        private Material _material;
+        private readonly SurfaceResources _resources;
+        internal bool Visible => _visible;
+
+        internal void SetMaterial(Material material)
+        {
+            _material = material;
+            _singleSection?.SetMaterial(material);
+            foreach (var section in _sections.Values) section.SetMaterial(material);
+        }
         private readonly MeshSection _singleSection;
         private readonly Dictionary<Vector2Int, MeshSection> _sections = new();
         private static readonly Dictionary<Vector2Int, MeshBuffers> SectionBuffers = new();
@@ -73,12 +82,16 @@ namespace Undergrid.Expedition
             private readonly bool _ownsObject;
             internal bool Populated { get; set; }
 
-            internal MeshSection(GameObject root, Material material, bool separate)
+            private readonly SurfaceResources _pool;
+            internal void SetMaterial(Material material) => _renderer.sharedMaterial = material;
+
+            internal MeshSection(GameObject root, SurfaceResources pool, Material material, bool separate)
             {
+                _pool = pool;
                 _ownsObject = separate;
                 _object = separate ? new GameObject("Участок астероида") : root;
                 if (separate) _object.transform.SetParent(root.transform, false);
-                _mesh = new Mesh { name = "Asteroid cells" };
+                _mesh = pool.Rent();
                 _filter = _object.AddComponent<MeshFilter>();
                 _filter.sharedMesh = _mesh;
                 _renderer = _object.AddComponent<MeshRenderer>();
@@ -132,7 +145,7 @@ namespace Undergrid.Expedition
                     Object.Destroy(_renderer);
                     Object.Destroy(_filter);
                 }
-                Object.Destroy(_mesh);
+                _pool.Return(_mesh);
             }
         }
         private readonly Dictionary<Vector2Int, Vector2Int> _edges = new();
@@ -164,13 +177,14 @@ namespace Undergrid.Expedition
             }
         }
 
-        internal AsteroidGeometry(GameObject root, Material material, bool sectioned, float cellScale)
+        internal AsteroidGeometry(GameObject root, SurfaceResources resources, Material material, bool sectioned, float cellScale)
         {
+            _resources = resources;
             _root = root;
             _material = material;
             _sectionSize = Mathf.Max(MinimumSectionSize, cellScale * CellsPerSection);
             if (!sectioned) _collider = root.AddComponent<PolygonCollider2D>();
-            if (!sectioned) _singleSection = new MeshSection(root, material, false);
+            if (!sectioned) _singleSection = new MeshSection(root, resources, material, false);
         }
 
         internal static RockCell Pick(Asteroid body, Vector2 local)
@@ -372,7 +386,7 @@ namespace Undergrid.Expedition
                 {
                     if (!_sections.TryGetValue(item.Key, out var section))
                     {
-                        section = new MeshSection(_root, _material, true);
+                        section = new MeshSection(_root, _resources, _material, true);
                         _sections.Add(item.Key, section);
                     }
                     section.Upload(item.Value);
@@ -383,7 +397,7 @@ namespace Undergrid.Expedition
                 foreach (var buffers in SectionBuffers.Values)
                 {
                     buffers.Clear();
-                    BufferPool.Push(buffers);
+                    if (BufferPool.Count < 32 && buffers.Vertices.Capacity <= 16384) BufferPool.Push(buffers);
                 }
                 SectionBuffers.Clear();
             }

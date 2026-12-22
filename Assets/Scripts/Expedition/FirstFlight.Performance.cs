@@ -8,24 +8,64 @@ namespace Undergrid.Expedition
     public sealed partial class FirstFlight
     {
         private int _performanceFixedSteps;
+        private readonly System.Collections.Generic.List<ContactPoint2D> _contacts = new();
+        private int _visibleCount, _continuousCount, _contactCount, _collections;
+        private long _managed;
+        private Unity.Profiling.ProfilerRecorder _physicsCost, _allocations;
+        private bool _startedRecorders;
+
+        private void SampleResources()
+        {
+            if (!_startedRecorders)
+            {
+                _startedRecorders = true;
+                _physicsCost = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Physics, "Physics2D.Simulate");
+                _allocations = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Memory, "GC Allocated In Frame");
+            }
+            if (Time.frameCount % 30 != 0) return;
+            _managed = System.GC.GetTotalMemory(false);
+            _collections = System.GC.CollectionCount(0);
+            _visibleCount = _continuousCount = _contactCount = 0;
+            var bodies = _field.Bodies;
+            for (int i = 0; i < bodies.Count; i++)
+            {
+                var rock = bodies[i];
+                if (!rock.gameObject.activeSelf) continue;
+                if (rock.Geometry?.Visible == true) _visibleCount++;
+                if (!rock.Body.simulated) continue;
+                if (rock.Body.collisionDetectionMode == CollisionDetectionMode2D.Continuous) _continuousCount++;
+                _contactCount += rock.Body.GetContacts(_contacts);
+            }
+        }
+
+        private void DisposeRecorders()
+        {
+            if (_physicsCost.Valid) _physicsCost.Dispose();
+            if (_allocations.Valid) _allocations.Dispose();
+        }
 
         [DllImport("__Internal")]
         private static extern void UndergridPerformanceFrame(int frame, float gameTime, float x, float y,
             float speed, float halfHeight, float fuel, int allBodies, int activeBodies, int fixedSteps,
             int boost, int parked, float sectorRadius, double streamMs, double stepMs, double immediateMs,
             int queueSize, int ageFrames, int searches, double indexedMs, double scanMs, int misses,
-            int examined, int candidates);
+            int examined, int candidates, int live, int visible, int ccd, int contacts, int poolHits,
+            double managed, int collections, double physicsNs, double allocBytes);
 
         private void ReportPerformanceFrame()
         {
+            SampleResources();
             Vector2 position = Pilot.position;
             UndergridPerformanceFrame(Time.frameCount, Time.time, position.x, position.y,
-                Pilot.linearVelocity.magnitude, _camera.orthographicSize, Fuel, _field.Bodies.Count,
+                Pilot.linearVelocity.magnitude, _camera.orthographicSize, Fuel, _field.BodyCount,
                 _field.ActiveBodies.Count, _performanceFixedSteps, _boost ? 1 : 0, _parking.HoldsShip ? 1 : 0,
                 _field.SectorRadius,
                 _field.PreviousStreamMs, _field.PreviousStepMs, _field.PreviousImmediateMs,
                 _field.PreviousQueueSize, _field.PreviousAge, _field.Searches, _field.IndexedMs,
-                _field.ScanMs, _field.Misses, _field.Examined, _field.Candidates);
+                _field.ScanMs, _field.Misses, _field.Examined, _field.Candidates,
+                _field.Bodies.Count, _visibleCount, _continuousCount, _contactCount, _field.Surfaces.Hits,
+                _managed, _collections, _physicsCost.Valid && _physicsCost.Count > 0 ? _physicsCost.LastValue : -1,
+                _allocations.Valid && _allocations.Count > 0 ? _allocations.LastValue : -1);
             _performanceFixedSteps = 0;
 #if UNDERGRID_PHASE_TIMINGS
             ReportPhaseTimings();

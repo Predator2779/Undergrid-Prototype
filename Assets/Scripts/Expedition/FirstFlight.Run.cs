@@ -25,8 +25,8 @@ namespace Undergrid.Expedition
             if (saved != null)
             {
                 RestoreRun(saved);
-                _field.RequireSurface(_field.AtIndex(saved.support));
-                _field.RequireSurface(_field.AtIndex(saved.tow));
+                _field.RequireSurface(_savedSupport);
+                _field.RequireSurface(_savedTow);
                 _field.PumpRegions();
                 while (_field.WaitingForSurface)
                 {
@@ -123,6 +123,8 @@ namespace Undergrid.Expedition
             return save.Succeeded;
         }
 
+        private Asteroid _savedSupport, _savedTow;
+
         private void RestoreRun(RunArchive.Snapshot saved)
         {
 #if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
@@ -134,7 +136,7 @@ namespace Undergrid.Expedition
             _field.RestoreRegionProgress(saved.regionProgress);
             _field.RestoreLandmarks(saved.deferredLandmarks);
             _field.RestoreDeposits(saved.deposits);
-            _field.RestoreBodies(saved.bodies, saved.version);
+            (_savedSupport, _savedTow) = _field.RestoreBodies(saved.bodies, saved.version, saved.support, saved.tow);
             int warehouse = saved.version < 7 ? Mathf.Max(0, saved.warehouseCapacity - 80) + Sortie.ExpeditionWarehouse : saved.warehouseCapacity;
             Contract.Restore(saved.reinforced, saved.completed, saved.upgrades, saved.gearLevels);
             int chapter = saved.version < 9 && saved.completed ? (int)SectorSilence.Chapter.Radar : saved.campaignChapter;
@@ -172,10 +174,11 @@ namespace Undergrid.Expedition
 
         private void RestoreContacts(RunArchive.Snapshot saved)
         {
-            Asteroid support = _field.AtIndex(saved.support);
+            Asteroid support = _savedSupport;
             if (saved.docked || support)
                 _parking.RestoreParked(saved.docked ? _port.Support : support.Body, saved.shipPosition, saved.shipAngle);
-            Asteroid load = _field.AtIndex(saved.tow);
+            Asteroid load = _savedTow;
+            _savedSupport = _savedTow = null;
             if (load) _cable.Attach(load, saved.towAnchor, saved.towLength);
             if (saved.mode == 1)
             {

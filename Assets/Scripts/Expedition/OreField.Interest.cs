@@ -123,6 +123,7 @@ namespace Undergrid.Expedition
                 }
 
                 Track(body);
+                body.KeepPhysics = NeedsPhysics(body, center, clearance, protectedBody || approaching || ahead || atBay);
                 bool visible = !useViewport || inView;
                 if (body.Geometry == null)
                 {
@@ -175,7 +176,8 @@ namespace Undergrid.Expedition
                     body.transform.InverseTransformPoint(_carrier), range);
             }
             body.Geometry.SetVisible(visible);
-            _simulation.Add(body);
+            body.SetImageOnly(!body.KeepPhysics);
+            if (!body.ImageOnly) _simulation.Add(body);
         }
 
         private bool InViewport(Vector2 position, float radius, float margin)

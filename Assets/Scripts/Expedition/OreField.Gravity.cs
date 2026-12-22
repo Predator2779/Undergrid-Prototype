@@ -16,6 +16,8 @@ namespace Undergrid.Expedition
 
         private readonly List<GravityBody> _gravityBodies = new();
 
+        private readonly List<GravityBody> _giants = new();
+
         private void ApplyLocalGravity()
         {
 #if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
@@ -24,12 +26,14 @@ namespace Undergrid.Expedition
             using var profile = ExpeditionProfiler.LocalGravity.Auto();
 #endif
             _gravityBodies.Clear();
+            _giants.Clear();
             float maxRadius = 0;
             foreach (Asteroid rock in _simulation)
             {
                 Rigidbody2D body = rock.Body;
-                _gravityBodies.Add(new GravityBody { body = body, center = body.worldCenterOfMass, radius = rock.Radius, mass = body.mass });
-                maxRadius = Mathf.Max(maxRadius, rock.Radius);
+                var group = rock.Radius > LargeBodyRadius ? _giants : _gravityBodies;
+                group.Add(new GravityBody { body = body, center = body.worldCenterOfMass, radius = rock.Radius, mass = body.mass });
+                if (group == _gravityBodies) maxRadius = Mathf.Max(maxRadius, rock.Radius);
             }
 
             _gravityBodies.Sort((a, b) => a.center.x.CompareTo(b.center.x));
@@ -40,18 +44,39 @@ namespace Undergrid.Expedition
                 for (int j = i + 1; j < _gravityBodies.Count; j++)
                 {
                     GravityBody second = _gravityBodies[j];
-                    Vector2 offset = second.center - first.center;
-                    if (offset.x >= maxX) break;
-                    float radius = first.radius + second.radius;
-                    float range = radius + AttractionRange;
-                    if (offset.sqrMagnitude >= range * range) continue;
-                    Vector2 force = Attraction(offset, radius) * (first.mass * second.mass);
-                    first.force += force;
-                    second.force -= force;
+                    if (second.center.x - first.center.x >= maxX) break;
+                    Accumulate(ref first, ref second);
                     _gravityBodies[j] = second;
                 }
+                AddGiants(ref first, 0);
                 if (first.force.sqrMagnitude > 0) first.body.AddForce(first.force);
             }
+            for (int i = 0; i < _giants.Count; i++)
+            {
+                GravityBody first = _giants[i];
+                AddGiants(ref first, i + 1);
+                if (first.force.sqrMagnitude > 0) first.body.AddForce(first.force);
+            }
+        }
+
+        private void AddGiants(ref GravityBody first, int start)
+        {
+            for (int i = start; i < _giants.Count; i++)
+            {
+                var second = _giants[i];
+                Accumulate(ref first, ref second);
+                _giants[i] = second;
+            }
+        }
+
+        private void Accumulate(ref GravityBody first, ref GravityBody second)
+        {
+            Vector2 offset = second.center - first.center;
+            float radius = first.radius + second.radius;
+            if (offset.sqrMagnitude >= Square(radius + AttractionRange)) return;
+            Vector2 force = Attraction(offset, radius) * (first.mass * second.mass);
+            first.force += force;
+            second.force -= force;
         }
     }
 }

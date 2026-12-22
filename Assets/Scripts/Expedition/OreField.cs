@@ -37,6 +37,8 @@ namespace Undergrid.Expedition
         [SerializeField, Min(0), Tooltip("Сила местного притяжения")] private float _gravity = 0.035f;
 
         internal float SectorRadius => _sectorRadius;
+        internal readonly SurfaceResources Surfaces = new();
+
         private readonly List<Asteroid> _bodies = new();
         private readonly List<Asteroid> _simulation = new();
         private Vector2 _observer;
@@ -87,48 +89,52 @@ namespace Undergrid.Expedition
         {
             Debug.Assert(body.PackedGeology == null);
             body.Survey.LoadVisuals(body);
-            body.Geometry = new AsteroidGeometry(body.gameObject, body.Survey.Material,
+            body.Geometry = new AsteroidGeometry(body.gameObject, Surfaces, body.Survey.Material,
                 body.RenderRadius > LargeBodyRadius || body.Slots.Count >= SectionThreshold, body.CellScale);
             body.RebuildDetail(localFocus);
         }
 
         internal List<RunArchive.Body> CaptureBodies()
         {
-            var result = new List<RunArchive.Body>(_bodies.Count);
+            var result = new List<RunArchive.Body>(BodyCount);
             float now = Time.time;
-            foreach (Asteroid rock in _bodies)
-            {
-                var data = rock.PackedGeology ?? CaptureGeology(rock);
-                data.position = PositionOf(rock, now);
-                data.velocity = rock.DriftVelocity;
-                data.rotation = _world.Streamed && !rock.gameObject.activeSelf ? rock.DormantRotation(now) : rock.Body.rotation;
-                data.spin = rock.DriftSpin;
-                data.scale = rock.CellScale;
-                data.profile = rock.Profile;
-                data.extent = rock.Layout.Extent;
-                data.angle = rock.Layout.Angle;
-                data.variation = rock.Layout.Variation;
-                data.layoutSeed = rock.Layout.Seed;
-                data.surveyExtent = rock.Survey.Extent;
-                data.kind = (int)rock.Kind;
-                data.debris = rock.IsDebris;
-                data.tunnels = rock.HasTunnels;
-                data.sample = rock.IsContractSample;
-                data.campaignSite = rock.CampaignSite;
-                data.fragment = rock.IsFragment;
-                rock.CaptureStatistics(data);
-                result.Add(data);
-            }
+            // Первые позиции совпадают с IndexOf для троса и опоры в снимках v9.
+            foreach (var rock in _bodies) result.Add(CaptureBody(rock, now));
+            foreach (var record in _stored) result.Add(SnapshotOf(record, now));
             return result;
+        }
+
+        private RunArchive.Body CaptureBody(Asteroid rock, float now)
+        {
+            var data = rock.PackedGeology?.Copy() ?? CaptureGeology(rock);
+            data.bodyId = rock.BodyId;
+            data.position = PositionOf(rock, now);
+            data.velocity = rock.DriftVelocity;
+            data.rotation = _world.Streamed && !rock.gameObject.activeSelf ? rock.DormantRotation(now) : rock.Body.rotation;
+            data.spin = rock.DriftSpin;
+            data.scale = rock.CellScale;
+            data.profile = rock.Profile;
+            data.extent = rock.Layout.Extent;
+            data.angle = rock.Layout.Angle;
+            data.variation = rock.Layout.Variation;
+            data.layoutSeed = rock.Layout.Seed;
+            data.surveyExtent = rock.Survey.Extent;
+            data.kind = (int)rock.Kind;
+            data.debris = rock.IsDebris;
+            data.tunnels = rock.HasTunnels;
+            data.sample = rock.IsContractSample;
+            data.campaignSite = rock.CampaignSite;
+            data.fragment = rock.IsFragment;
+            rock.CaptureStatistics(data);
+            return data;
         }
 
         internal List<Asteroid> ActiveBodies => _simulation;
         internal bool UsesStreamedField => _world.Streamed;
 
         internal int IndexOf(Asteroid body) => _bodies.IndexOf(body);
-        internal Asteroid AtIndex(int index) => index >= 0 && index < _bodies.Count ? _bodies[index] : null;
 
-        internal void RestoreBodies(List<RunArchive.Body> saved, int archiveVersion)
+        internal (Asteroid support, Asteroid tow) RestoreBodies(List<RunArchive.Body> saved, int archiveVersion, int supportIndex, int towIndex)
         {
             ResetStreaming();
             foreach (Asteroid old in _bodies)
@@ -143,42 +149,64 @@ namespace Undergrid.Expedition
             ContractSample = null;
             // У старого формата пятое число было идентификатором группы. Положение прежней сетки сохраняется.
             int stride = archiveVersion == 1 ? 5 : 4;
-            foreach (RunArchive.Body data in saved)
+            Asteroid support = null, tow = null;
+            _nextBodyId = 0;
+            foreach (var data in saved) _nextBodyId = Mathf.Max(_nextBodyId, data.bodyId);
+            for (int i = 0; i < saved.Count; i++)
             {
-                int seed = archiveVersion >= 4 ? data.layoutSeed :
-                    unchecked(_seed ^ Mathf.RoundToInt(data.angle * 10000) ^ Mathf.RoundToInt(data.extent * 1000));
-                var layout = new HexLayout(data.scale, seed, data.variation, data.extent, data.angle);
-                Asteroid rock = CreateBody(data.position, Quaternion.Euler(0, 0, data.rotation),
-                    Mathf.Clamp(data.profile, 0, ShellColors.Length - 1), layout, surveyExtent: data.surveyExtent);
-                rock.IsContractSample = data.sample;
-                rock.CampaignSite = data.campaignSite;
-                rock.Kind = archiveVersion >= 6 ? (CelestialKind)Mathf.Clamp(data.kind, 0, 4) :
-                    layout.Porous ? CelestialKind.Crystalloid : CelestialKind.Metalloid;
-                rock.IsDebris = data.debris;
-                rock.HasTunnels = data.tunnels;
-                ApplyAppearance(rock);
-                NameCampaignBody(rock);
-                rock.IsFragment = data.fragment;
-                if (data.sample)
+                var data = saved[i].Copy();
+                if (data.bodyId == 0) data.bodyId = ++_nextBodyId;
+                bool packed = archiveVersion >= 7 && data.mass > 0 && data.radius > 0;
+                if (packed) RemainingOre += data.oreUnits;
+                if (_world.Streamed && packed && i != supportIndex && i != towIndex &&
+                    !data.sample && data.campaignSite == 0)
                 {
-                    ContractSample = rock;
-                    rock.DisplayName = "Образец К-17";
-                    rock.Survey.Tint = new Color(0.35f, 0.30f, 0.15f);
+                    Store(data, Time.time);
+                    continue;
                 }
-                if (archiveVersion >= 7 && data.mass > 0 && data.radius > 0)
-                {
-                    rock.RestoreStatistics(data, BackingGap);
-                    rock.PackedGeology = data;
-                    RemainingOre += rock.OreCount;
-                }
-                else
-                {
-                    RestoreGeology(rock, data, stride, archiveVersion);
-                    rock.Recalculate(this);
-                }
-                rock.Body.linearVelocity = data.velocity;
-                rock.Body.angularVelocity = data.spin;
+                var rock = RestoreBody(data, archiveVersion, stride);
+                if (i == supportIndex) support = rock;
+                if (i == towIndex) tow = rock;
             }
+            return (support, tow);
+        }
+
+        private Asteroid RestoreBody(RunArchive.Body data, int archiveVersion, int stride)
+        {
+            int seed = archiveVersion >= 4 ? data.layoutSeed :
+                unchecked(_seed ^ Mathf.RoundToInt(data.angle * 10000) ^ Mathf.RoundToInt(data.extent * 1000));
+            var layout = new HexLayout(data.scale, seed, data.variation, data.extent, data.angle);
+            Asteroid rock = CreateBody(data.position, Quaternion.Euler(0, 0, data.rotation),
+                Mathf.Clamp(data.profile, 0, ShellColors.Length - 1), layout, surveyExtent: data.surveyExtent);
+            rock.BodyId = data.bodyId;
+            rock.IsContractSample = data.sample;
+            rock.CampaignSite = data.campaignSite;
+            rock.Kind = archiveVersion >= 6 ? (CelestialKind)Mathf.Clamp(data.kind, 0, 4) :
+                layout.Porous ? CelestialKind.Crystalloid : CelestialKind.Metalloid;
+            rock.IsDebris = data.debris;
+            rock.HasTunnels = data.tunnels;
+            ApplyAppearance(rock);
+            NameCampaignBody(rock);
+            rock.IsFragment = data.fragment;
+            if (data.sample)
+            {
+                ContractSample = rock;
+                rock.DisplayName = "Образец К-17";
+                rock.Survey.Tint = new Color(0.35f, 0.30f, 0.15f);
+            }
+            if (archiveVersion >= 7 && data.mass > 0 && data.radius > 0)
+            {
+                rock.RestoreStatistics(data, BackingGap);
+                rock.PackedGeology = data;
+            }
+            else
+            {
+                RestoreGeology(rock, data, stride, archiveVersion);
+                rock.Recalculate(this);
+            }
+            rock.Body.linearVelocity = data.velocity;
+            rock.Body.angularVelocity = data.spin;
+            return rock;
         }
 
         private void GenerateContractSample()
@@ -370,6 +398,7 @@ namespace Undergrid.Expedition
             root.transform.SetPositionAndRotation(position, rotation);
             var piece = root.AddComponent<Asteroid>();
             piece.Field = this;
+            piece.BodyId = ++_nextBodyId;
             piece.Layout = layout;
             piece.Profile = profile;
             piece.DisplayName = RockNames[profile];
@@ -437,6 +466,18 @@ namespace Undergrid.Expedition
                 if (distance >= best) continue;
                 best = distance;
                 target = center;
+            }
+            if (best >= _searchReach)
+            {
+                float now = Time.time;
+                foreach (var data in _stored)
+                {
+                    Vector2 center = StoredPosition(data, now);
+                    float distance = Vector2.Distance(center, origin) - data.radius;
+                    if (distance >= best) continue;
+                    best = distance;
+                    target = center;
+                }
             }
             return target;
         }
@@ -607,7 +648,6 @@ namespace Undergrid.Expedition
             CancelRequest(piece);
             _resident.Remove(piece);
             _candidates.Remove(piece);
-            _driftIndex?.Remove(piece);
             if (piece.CampaignSite != 0) _sites.Remove(piece.CampaignSite);
             _simulation.Remove(piece);
             if (piece.PackedGeology != null) RemainingOre -= piece.OreCount;

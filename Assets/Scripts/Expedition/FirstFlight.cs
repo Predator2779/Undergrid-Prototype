@@ -152,7 +152,7 @@ namespace Undergrid.Expedition
             {
                 foreach (Asteroid body in _field.Bodies)
                     if (body.IsFragment) return true;
-                return false;
+                return _field.HasStoredFragment();
             }
         }
         public Vector2 Destination
@@ -844,7 +844,7 @@ namespace Undergrid.Expedition
         private void ExtractCell(RockCell cell)
         {
             var material = cell.Material;
-            int bodyCount = _field.Bodies.Count;
+            int bodyCount = _field.BodyCount;
             Vector2 center = cell.Owner.WorldCenter(cell);
             var body = cell.Owner.Body;
             Vector3 scale = Vector3.one * cell.Diameter;
@@ -856,7 +856,7 @@ namespace Undergrid.Expedition
                 Physics2D.SyncTransforms();
                 Vector2 point = DropExit(center);
                 _effects.Drop(tint, scale, point, velocity, _miner.position, _field.CargoType(material), cell.Yield);
-                bool split = _field.Bodies.Count > bodyCount;
+                bool split = _field.BodyCount > bodyCount;
                 _effects.RockBreak(center, _miner.position, tint, cell.Diameter, material.Value > 0, split);
                 if (split) Notify("Раскол! Вернитесь на борт и зацепите обломок клавишей T");
             }
@@ -898,6 +898,9 @@ namespace Undergrid.Expedition
 
         private void OnDestroy()
         {
+#if UNDERGRID_PERFORMANCE && UNITY_WEBGL && !UNITY_EDITOR
+            DisposeRecorders();
+#endif
             _cabin?.Release();
             _port?.Release();
             if (_sourceSprite) Destroy(_sourceSprite);

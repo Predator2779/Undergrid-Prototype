@@ -34,14 +34,19 @@ namespace Undergrid.Expedition
 
             Vector2 stationShift = minerOnStation ? minerShift :
                 parked == station ? shipShift : ImageShift(station, canonical, shift, edge);
-            var images = _field.UsesStreamedField ? _field.ActiveBodies : _field.Bodies;
-            foreach (Asteroid body in images)
+            foreach (Asteroid body in _field.Bodies)
             {
                 if (_field.UsesStreamedField && !body.gameObject.activeSelf) continue;
                 Rigidbody2D rock = body.Body;
                 Vector2 translation = rock == ground ? minerShift : rock == parked || body == Tow ?
                     shipShift : ImageShift(rock, canonical, shift, edge);
-                if (translation != Vector2.zero) SectorWrap.Move(rock, rock.position + translation);
+                if (translation != Vector2.zero)
+                {
+                    bool image = body.ImageOnly;
+                    if (image) body.SetImageOnly(false);
+                    SectorWrap.Move(rock, rock.position + translation);
+                    if (image) body.SetImageOnly(true);
+                }
             }
             if (stationShift != Vector2.zero) SectorWrap.Move(station, station.position + stationShift);
             if (shipShift != Vector2.zero) SectorWrap.Move(_ship, _ship.position + shipShift);

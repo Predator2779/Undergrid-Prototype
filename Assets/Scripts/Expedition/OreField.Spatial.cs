@@ -13,7 +13,7 @@ namespace Undergrid.Expedition
         private readonly HashSet<Asteroid> _resident = new();
         private readonly HashSet<Asteroid> _candidates = new();
         private readonly Dictionary<int, Asteroid> _sites = new();
-        private DriftIndex<Asteroid> _driftIndex;
+        private DriftIndex<RunArchive.Body> _driftIndex;
         private Vector2 _pilotVelocity, _shipVelocity, _bay;
         private float _braking = 3.2f;
         private bool _watchBay;
@@ -21,6 +21,8 @@ namespace Undergrid.Expedition
         private void ResetIndex()
         {
             _driftIndex = null;
+            _stored.Clear();
+            _incoming.Clear();
             _sites.Clear();
             _resident.Clear();
             _candidates.Clear();
@@ -28,17 +30,7 @@ namespace Undergrid.Expedition
 
         private void Track(Asteroid rock)
         {
-            if (!_resident.Add(rock)) return;
-            _driftIndex?.Remove(rock);
-        }
-
-        private void IndexDormant(Asteroid rock)
-        {
-            if (!_world.Streamed || rock.Geometry != null || rock.PackedGeology == null ||
-                !_resident.Remove(rock)) return;
-            // Та же начальная точка и эпоха, что в DormantPosition, без накопления ошибки.
-            _driftIndex.Set(rock, rock.transform.position, rock.DriftVelocity,
-                SearchRadius(rock), rock.DormantSince);
+            _resident.Add(rock);
         }
 
         private static float SearchRadius(Asteroid rock) =>
@@ -65,7 +57,7 @@ namespace Undergrid.Expedition
                 _candidates.UnionWith(_bodies);
                 return;
             }
-            _driftIndex ??= new DriftIndex<Asteroid>(_sectorRadius);
+            _driftIndex ??= new DriftIndex<RunArchive.Body>(_sectorRadius);
             float speed = Mathf.Max(_pilotVelocity.magnitude, _shipVelocity.magnitude);
             float stopping = Mathf.Max(StoppingDistance(_pilotVelocity), StoppingDistance(_shipVelocity));
             float reach = Mathf.Max(Mathf.Max(preload + RetainMargin, ImmediateRange + stopping),
@@ -73,11 +65,14 @@ namespace Undergrid.Expedition
             reach += speed * PreparationTime;
             if (_viewHalfSize.x > 0 && (_viewCenter - _observer).sqrMagnitude <= Square(50))
                 reach = Mathf.Max(reach, (_viewCenter - _observer).magnitude + _viewHalfSize.magnitude + ViewMargin + _observerLead);
+            _searchReach = reach;
+            _incoming.Clear();
             _candidates.UnionWith(_resident);
-            _driftIndex.Query(_observer, reach, now, _candidates);
+            _driftIndex.Query(_observer, reach, now, _incoming);
             if ((_carrier - _observer).sqrMagnitude > 0)
-                _driftIndex.Query(_carrier, reach, now, _candidates);
-            if (_watchBay) _driftIndex.Query(_bay, BayRange, now, _candidates);
+                _driftIndex.Query(_carrier, reach, now, _incoming);
+            if (_watchBay) _driftIndex.Query(_bay, BayRange, now, _incoming);
+            WakeIncoming(now);
             IncludeSupport(_collisionSupport);
             IncludeSupport(_collisionTow);
 #if UNDERGRID_PERFORMANCE && UNITY_WEBGL && !UNITY_EDITOR
@@ -100,6 +95,7 @@ namespace Undergrid.Expedition
         private void CheckSearch(long started, float now, float reach)
         {
             long begin = System.Diagnostics.Stopwatch.GetTimestamp();
+            #if UNDERGRID_SEARCH_AUDIT
             foreach (var rock in _bodies)
             {
                 Vector2 point = rock.gameObject.activeSelf ? rock.Body.position : rock.DormantPosition(now);
@@ -109,12 +105,21 @@ namespace Undergrid.Expedition
                     _watchBay && (SectorWrap.Nearest(point, _bay, _sectorRadius) - _bay).sqrMagnitude <= Square(BayRange + radius);
                 if (nearby && !_candidates.Contains(rock)) Misses++;
             }
+            foreach (var data in _stored)
+            {
+                var p = StoredPosition(data, now);
+                float r = data.renderRadius + data.velocity.magnitude * PreparationTime;
+                if ((p - _observer).sqrMagnitude <= Square(reach + r) ||
+                    (SectorWrap.Nearest(p, _carrier, _sectorRadius) - _carrier).sqrMagnitude <= Square(reach + r) ||
+                    _watchBay && (SectorWrap.Nearest(p, _bay, _sectorRadius) - _bay).sqrMagnitude <= Square(BayRange + r)) Misses++;
+            }
+            #endif
             long end = System.Diagnostics.Stopwatch.GetTimestamp();
             double scale = 1000d / System.Diagnostics.Stopwatch.Frequency;
             IndexedMs += (begin - started) * scale;
             ScanMs += (end - begin) * scale;
             Searches++;
-            Examined += _bodies.Count;
+            Examined += BodyCount;
             Candidates += _candidates.Count;
             _auditTicks = end - begin;
         }

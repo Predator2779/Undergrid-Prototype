@@ -140,6 +140,9 @@ namespace Undergrid.Expedition
         [Serializable]
         internal sealed class Body
         {
+            public int bodyId;
+            [NonSerialized] internal float epoch;
+            internal Body Copy() => (Body)MemberwiseClone();
             public Vector2 position, velocity;
             public float rotation, spin, scale, extent, angle, variation, surveyExtent;
             public int profile, layoutSeed, kind, campaignSite;
@@ -186,6 +189,30 @@ namespace Undergrid.Expedition
             return launching;
         }
 
+        internal static bool ValidBodies(Snapshot snapshot)
+        {
+            if (snapshot.bodies == null || snapshot.stacks == null) return false;
+            if (snapshot.support >= snapshot.bodies.Count || snapshot.tow >= snapshot.bodies.Count) return false;
+            var ids = new HashSet<int>();
+            foreach (var data in snapshot.bodies)
+            {
+                if (data == null || data.cells == null || data.excavated == null ||
+                    data.bodyId < 0 || data.bodyId == int.MaxValue || data.bodyId != 0 && !ids.Add(data.bodyId) ||
+                    !float.IsFinite(data.position.x) || !float.IsFinite(data.position.y) ||
+                    !float.IsFinite(data.velocity.x) || !float.IsFinite(data.velocity.y) ||
+                    !float.IsFinite(data.scale) || data.scale <= 0 ||
+                    !float.IsFinite(data.spin) || !float.IsFinite(data.rotation)) return false;
+                int stride = data.compact ? 1 : snapshot.version == 1 ? 5 : 4;
+                if (data.cells.Length % stride != 0 || data.excavated.Length % 2 != 0 ||
+                    data.caves != null && data.caves.Length % 2 != 0) return false;
+                if (data.support == null) continue;
+                if (data.support.Length % 3 != 0) return false;
+                for (int i = 0; i < data.support.Length; i += 3)
+                    if ((uint)data.support[i] >= data.cells.Length / stride) return false;
+            }
+            return true;
+        }
+
         internal static bool TryRead(out Snapshot snapshot)
         {
             snapshot = null;
@@ -197,7 +224,7 @@ namespace Undergrid.Expedition
                 using var reader = new StreamReader(stream);
                 snapshot = JsonUtility.FromJson<Snapshot>(reader.ReadToEnd());
                 return snapshot != null && snapshot.version is >= 1 and <= Version && snapshot.options != null &&
-                    snapshot.bodies != null && snapshot.stacks != null;
+                    ValidBodies(snapshot);
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
             {

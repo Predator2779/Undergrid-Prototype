@@ -182,6 +182,7 @@ namespace Undergrid.Expedition
 
         private void OnDestroy()
         {
+            Surfaces.Close();
             ResetStreaming();
             CancelGeneration();
             _regionWork?.Dispose();

@@ -65,11 +65,34 @@ namespace Undergrid.Expedition
         private HexMeshJob _job;
         private JobHandle _handle;
         internal Vector2Int Key { get; private set; }
-        internal bool Ready => _handle.IsCompleted;
+        private const int MaxScheduled = 4;
+        private const int VerticesPerSlice = 64 * 6;
+        private static int _scheduled;
+        private bool _pending;
+        private int _written;
+
+        internal bool Advance()
+        {
+            if (_pending) return _handle.IsCompleted;
+            int end = Mathf.Min(_written + VerticesPerSlice, _count * 6);
+            while (_written < end) _job.Execute(_written++);
+            return _written == _count * 6;
+        }
+
+        private void Join()
+        {
+            if (!_pending) return;
+            _handle.Complete();
+            _pending = false;
+            _scheduled--;
+            _written = _count * 6;
+        }
         private int _count;
 
         internal void Begin(Vector2Int key, List<HexMeshJob.Face> faces, bool immediate)
         {
+            Join();
+            _written = 0;
             Key = key;
             _count = faces.Count;
             if (!_job.Input.IsCreated || _job.Input.Length < _count)
@@ -81,19 +104,24 @@ namespace Undergrid.Expedition
             }
             for (int i = 0; i < _count; i++) _job.Input[i] = faces[i];
 #if !UNITY_WEBGL || UNITY_EDITOR
-            if (!immediate)
+            if (!immediate && _scheduled < MaxScheduled)
             {
                 _handle = _job.Schedule(_count * 6, 128);
+                _pending = true;
+                _scheduled++;
                 JobHandle.ScheduleBatchedJobs();
                 return;
             }
 #endif
-            for (int i = 0; i < _count * 6; i++) _job.Execute(i);
+            // Обязательная контактная секция завершается до шага физики.
+            if (immediate)
+                while (_written < _count * 6) _job.Execute(_written++);
         }
 
         internal NativeArray<HexMeshJob.Vertex> Complete(out int count)
         {
-            _handle.Complete();
+            Join();
+            if (_written != _count * 6) throw new System.InvalidOperationException("Incomplete mesh");
             count = _count * 6;
             return _job.Output;
         }
@@ -101,7 +129,7 @@ namespace Undergrid.Expedition
         /// <inheritdoc/>
         public void Dispose()
         {
-            _handle.Complete();
+            Join();
             if (_job.Input.IsCreated) _job.Input.Dispose();
             if (_job.Output.IsCreated) _job.Output.Dispose();
         }
