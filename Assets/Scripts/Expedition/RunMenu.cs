@@ -166,7 +166,6 @@ namespace Undergrid.Expedition
                         else { _message = "Сохранённый рейс недоступен"; Draw(); }
                     }, RunArchive.HasSave, true);
                     Button("Начать стандартный рейс", () => StartWorld(RunArchive.WorldOptions.Defaults()));
-                    Button("Создать мир", () => Open(Page.World));
                     Button("Громкость", () => Audio(Page.Title));
                     break;
                 case Page.World:
