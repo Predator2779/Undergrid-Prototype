@@ -13,7 +13,8 @@ namespace Undergrid.Expedition
         private static extern void UndergridPerformanceFrame(int frame, float gameTime, float x, float y,
             float speed, float halfHeight, float fuel, int allBodies, int activeBodies, int fixedSteps,
             int boost, int parked, float sectorRadius, double streamMs, double stepMs, double immediateMs,
-            int queueSize, int ageFrames);
+            int queueSize, int ageFrames, int searches, double indexedMs, double scanMs, int misses,
+            int examined, int candidates);
 
         private void ReportPerformanceFrame()
         {
@@ -23,7 +24,8 @@ namespace Undergrid.Expedition
                 _field.ActiveBodies.Count, _performanceFixedSteps, _boost ? 1 : 0, _parking.HoldsShip ? 1 : 0,
                 _field.SectorRadius,
                 _field.PreviousStreamMs, _field.PreviousStepMs, _field.PreviousImmediateMs,
-                _field.PreviousQueueSize, _field.PreviousAge);
+                _field.PreviousQueueSize, _field.PreviousAge, _field.Searches, _field.IndexedMs,
+                _field.ScanMs, _field.Misses, _field.Examined, _field.Candidates);
             _performanceFixedSteps = 0;
 #if UNDERGRID_PHASE_TIMINGS
             ReportPhaseTimings();

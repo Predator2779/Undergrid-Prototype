@@ -76,6 +76,10 @@ namespace Undergrid.Expedition
             _carrier = carrier;
             if (_world.Streamed) PopulateNearbyRegions(observer, carrier);
             RefreshInterest();
+#if UNDERGRID_PERFORMANCE && UNITY_WEBGL && !UNITY_EDITOR
+            started += _auditTicks;
+            _auditTicks = 0;
+#endif
             EndStreamStep(started, true);
         }
 
@@ -133,6 +137,7 @@ namespace Undergrid.Expedition
                 Destroy(old.gameObject);
             }
             _bodies.Clear();
+            ResetIndex();
             _simulation.Clear();
             RemainingOre = 0;
             ContractSample = null;
@@ -230,6 +235,7 @@ namespace Undergrid.Expedition
             {
                 _buildingBody = body;
                 _bodies.RemoveAt(_bodies.Count - 1);
+                _resident.Remove(body);
                 _simulation.RemoveAt(_simulation.Count - 1);
                 body.SetFieldActive(false);
             }
@@ -321,6 +327,7 @@ namespace Undergrid.Expedition
                 _buildingBody = null;
                 RemainingOre += body.OreCount;
                 _bodies.Add(body);
+                Track(body);
                 body.SetFieldActive(true);
             }
             body.Body.linearVelocity = Quaternion.Euler(0, 0, index * 60) * _drift;
@@ -370,6 +377,7 @@ namespace Undergrid.Expedition
             piece.Survey.Tint = ShellColors[profile];
             piece.IsFragment = survey != null;
             _bodies.Add(piece);
+            Track(piece);
             _simulation.Add(piece);
             return piece;
         }
@@ -597,6 +605,10 @@ namespace Undergrid.Expedition
         {
             if (!_bodies.Remove(piece)) return false;
             CancelRequest(piece);
+            _resident.Remove(piece);
+            _candidates.Remove(piece);
+            _driftIndex?.Remove(piece);
+            if (piece.CampaignSite != 0) _sites.Remove(piece.CampaignSite);
             _simulation.Remove(piece);
             if (piece.PackedGeology != null) RemainingOre -= piece.OreCount;
             foreach (RockCell cell in piece.Cells.Values)

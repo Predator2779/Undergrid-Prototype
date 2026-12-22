@@ -17,14 +17,20 @@ namespace Undergrid.Expedition
 
         private readonly List<(Asteroid rock, Vector2 center, float radius, Vector2 velocity)> _collisionNeighbors = new();
 
-        internal void ObserveViewport(Camera view, Vector2 velocity, Vector2 carrierVelocity)
+        internal void ObserveViewport(Camera view, Vector2 velocity, Vector2 carrierVelocity,
+            float acceleration, Vector2 bay, bool watchBay)
         {
+            _pilotVelocity = velocity;
+            _shipVelocity = carrierVelocity;
+            _braking = Mathf.Max(0.1f, acceleration);
+            _bay = bay;
+            _watchBay = watchBay;
             _viewCenter = view.transform.position;
             _viewRight = view.transform.right;
             _viewUp = view.transform.up;
             _viewHalfSize = new Vector2(view.orthographicSize * view.aspect, view.orthographicSize);
-            _observerLead = velocity.magnitude * 0.28f;
-            _carrierLead = carrierVelocity.magnitude * 0.28f;
+            _observerLead = velocity.magnitude * PreparationTime;
+            _carrierLead = carrierVelocity.magnitude * PreparationTime;
         }
 
         // Вне зоны корабля спящие тела летят по прямой. Пробуждаем их до входа
@@ -33,7 +39,7 @@ namespace Undergrid.Expedition
         {
             _collisionNeighbors.Clear();
             if (!_world.Streamed) return;
-            foreach (Asteroid rock in _bodies)
+            foreach (Asteroid rock in _candidates)
             {
                 float radius = rock.RenderRadius;
                 if (radius > LargeBodyRadius || radius < (CollisionMargin - ImmediateRange) * 0.5f) continue;
@@ -68,11 +74,12 @@ namespace Undergrid.Expedition
             float now = Time.time;
             float viewportMargin = ViewMargin + _observerLead;
             bool useViewport = _viewHalfSize.x > 0 && (_viewCenter - _observer).sqrMagnitude <= 50f * 50f;
+            float preloadDistance = Mathf.Max(_viewHalfSize.magnitude + 35, 70);
+            FindCandidates(now, preloadDistance);
             CollectCollisionNeighbors(now);
             _simulation.Clear();
-            float preloadDistance = Mathf.Max(_viewHalfSize.magnitude + 35, 70);
 
-            foreach (Asteroid body in _bodies)
+            foreach (Asteroid body in _candidates)
             {
                 Vector2 center = PositionOf(body, now);
                 float radius = body.RenderRadius;
@@ -80,17 +87,26 @@ namespace Undergrid.Expedition
                 float carrierDistance = (center - _carrier).sqrMagnitude;
                 bool inView = useViewport && InViewport(center, radius, viewportMargin);
                 bool approaching = ApproachesNeighbor(body, center, radius);
-                bool near = approaching || observerDistance < Square(radius + CollisionMargin + _observerLead) ||
-                    carrierDistance < Square(radius + CollisionMargin + _carrierLead) || inView;
+                Vector2 drift = body.DriftVelocity;
+                bool protectedBody = body.Body == _collisionTow || body.Body == _collisionSupport;
+                bool atBay = _watchBay && (SectorWrap.Nearest(center, _bay, _sectorRadius) - _bay).sqrMagnitude <=
+                    Square(radius + BayRange + drift.magnitude * PreparationTime);
+                bool ahead = InCorridor(center - _observer, _pilotVelocity, drift, radius) ||
+                    InCorridor(center - _carrier, _shipVelocity, drift, radius);
+                float margin = CollisionMargin + (body.gameObject.activeSelf ? RetainMargin : 0);
+                bool near = protectedBody || atBay || approaching || ahead || inView ||
+                    observerDistance < Square(radius + margin + _observerLead) ||
+                    carrierDistance < Square(radius + margin + _carrierLead);
 
                 float clearance = Mathf.Sqrt(Mathf.Min(observerDistance, carrierDistance)) - radius;
                 bool preload = (radius > LargeBodyRadius || body.Slots.Count >= SectionThreshold ||
-                    body.PackedGeology?.diameters?.Length >= SectionThreshold) && clearance < preloadDistance;
+                    body.PackedGeology?.diameters?.Length >= SectionThreshold) && clearance < preloadDistance + (body.Reading != null ? RetainMargin : 0);
                 if (!near)
                 {
                     body.SetFieldActive(false);
                     if (preload && body.PackedGeology != null)
                     {
+                        Track(body);
                         Schedule(body, StreamTask.Prepare, StreamPriority.Background).Activate = false;
                         continue;
                     }
@@ -98,17 +114,25 @@ namespace Undergrid.Expedition
                     bool pack = !preload && body.PackedGeology == null && !body.IsContractSample;
                     if (now - body.DormantSince > keep && (body.Geometry != null || pack))
                         Schedule(body, StreamTask.Retire, StreamPriority.Background).Pack = pack;
-                    else CancelRequest(body);
+                    else
+                    {
+                        CancelRequest(body);
+                        IndexDormant(body);
+                    }
                     continue;
                 }
 
+                Track(body);
                 bool visible = !useViewport || inView;
                 if (body.Geometry == null)
                 {
                     body.SetFieldActive(false);
                     bool contact = clearance <= 2.5f + Mathf.Max(_observerLead, _carrierLead) ||
-                        body.Body == _collisionTow || body.Body == _collisionSupport;
-                    var work = Schedule(body, StreamTask.Prepare, contact ? StreamPriority.Contact : StreamPriority.Nearby);
+                        protectedBody;
+                    var priority = contact ? StreamPriority.Contact :
+                        ahead || approaching || atBay ? StreamPriority.Approach :
+                        visible ? StreamPriority.Nearby : StreamPriority.Background;
+                    var work = Schedule(body, StreamTask.Prepare, priority);
                     work.Activate = true;
                     work.Visible = visible;
                     continue;

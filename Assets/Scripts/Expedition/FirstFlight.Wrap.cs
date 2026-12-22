@@ -34,7 +34,8 @@ namespace Undergrid.Expedition
 
             Vector2 stationShift = minerOnStation ? minerShift :
                 parked == station ? shipShift : ImageShift(station, canonical, shift, edge);
-            foreach (Asteroid body in _field.Bodies)
+            var images = _field.UsesStreamedField ? _field.ActiveBodies : _field.Bodies;
+            foreach (Asteroid body in images)
             {
                 if (_field.UsesStreamedField && !body.gameObject.activeSelf) continue;
                 Rigidbody2D rock = body.Body;

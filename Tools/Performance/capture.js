@@ -4,7 +4,8 @@
   const columns = [
     "wallMs", "frame", "gameSeconds", "x", "y", "speed", "cameraHalfHeight", "fuel",
     "allBodies", "activeBodies", "fixedSteps", "boost", "parked", "sectorRadius", "wasmReservedBytes",
-    "previousStreamMs", "previousMaxStepMs", "previousImmediateMs", "previousQueueSize", "previousOldestFrames"
+    "previousStreamMs", "previousMaxStepMs", "previousImmediateMs", "previousQueueSize", "previousOldestFrames",
+    "searches", "indexedMs", "scanMs", "misses", "examined", "candidates"
   ];
   const phaseColumns = [
     "frame", "interest", "regions", "selectDeposit", "planRegion", "generate", "pack",
@@ -73,7 +74,7 @@
 
   // Сигнал пришёл из LateUpdate Expedition. RAF сам по себе не подтверждает работу игры.
   window.undergridPerformanceFrame = function (frame, gameSeconds, x, y, speed, zoom, fuel,
-    allBodies, activeBodies, fixedSteps, boost, parked, sectorRadius, wasmReservedBytes, streamMs, stepMs, immediateMs, queueSize, ageFrames) {
+    allBodies, activeBodies, fixedSteps, boost, parked, sectorRadius, wasmReservedBytes, streamMs, stepMs, immediateMs, queueSize, ageFrames, searches, indexedMs, scanMs, misses, examined, candidates) {
     const run = capture;
     if (!run || run.startedAt === undefined || run.finished !== undefined) return;
     if (run.sampleCount === capacity) {
@@ -103,6 +104,12 @@
     samples[offset + 17] = immediateMs ?? 0;
     samples[offset + 18] = queueSize ?? 0;
     samples[offset + 19] = ageFrames ?? 0;
+    samples[offset + 20] = searches ?? 0;
+    samples[offset + 21] = indexedMs ?? 0;
+    samples[offset + 22] = scanMs ?? 0;
+    samples[offset + 23] = misses ?? 0;
+    samples[offset + 24] = examined ?? 0;
+    samples[offset + 25] = candidates ?? 0;
   };
 
   window.undergridPerformancePhases = function (frame) {

@@ -9,7 +9,7 @@ namespace Undergrid.Expedition
     {
         private const double StreamBudgetMs = 2;
         private const int MaxStepsPerFrame = 128;
-        private enum StreamPriority { Contact, Nearby, Background }
+        private enum StreamPriority { Contact, Approach, Nearby, Background }
         private enum StreamTask { Prepare, Sections, Retire }
 
         /// <summary>Один запрос на тело. Смена назначения отменяет старое поколение работы.</summary>
@@ -22,7 +22,7 @@ namespace Undergrid.Expedition
             internal IEnumerator<int> Packing;
         }
 
-        private readonly LinkedList<Request>[] _queues = { new(), new(), new() };
+        private readonly LinkedList<Request>[] _queues = { new(), new(), new(), new() };
         private readonly Dictionary<Asteroid, LinkedListNode<Request>> _requests = new();
         private int _streamFrame = -1, _turn, _regionSince = -1;
         private double _spentMs, _worstStepMs, _immediateMs;
@@ -142,11 +142,23 @@ namespace Undergrid.Expedition
             for (int step = 0; step < MaxStepsPerFrame && _spentMs < StreamBudgetMs; step++)
             {
                 bool regions = _regionsPending && generated < GeologyPerFrame && planned < 16;
-                // Цикл 4:2:1:1. Неиспользованные слоты переходят следующей готовой работе.
+                // Опора, сближение, видимые секции, фон и районы получают 2:2:2:1:1.
                 int slot = _turn++ & 7;
-                var queue = slot == 6 ? _queues[2] : slot is 2 or 5 ? _queues[1] : _queues[0];
+                var priority = slot switch
+                {
+                    1 or 4 => StreamPriority.Approach,
+                    2 or 5 => StreamPriority.Nearby,
+                    6 => StreamPriority.Background,
+                    _ => StreamPriority.Contact
+                };
+                var queue = _queues[(int)priority];
                 if (queue.Count == 0)
-                    queue = _queues[0].Count > 0 ? _queues[0] : _queues[1].Count > 0 ? _queues[1] : _queues[2];
+                    foreach (var next in _queues)
+                        if (next.Count > 0)
+                        {
+                            queue = next;
+                            break;
+                        }
                 long started = Stopwatch.GetTimestamp();
                 bool contact = false;
                 if (regions && (slot == 7 || queue.Count == 0))
@@ -209,6 +221,7 @@ namespace Undergrid.Expedition
         internal void RequireSurface(Asteroid rock)
         {
             if (!rock || rock.Geometry != null) return;
+            Track(rock);
             var work = Schedule(rock, StreamTask.Prepare, StreamPriority.Contact);
             work.Activate = true;
             work.Visible = true;

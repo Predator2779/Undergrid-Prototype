@@ -227,7 +227,8 @@ namespace Undergrid.Expedition
             if (_music) _music.volume = RunMenu.Music;
             if (Time.time >= _nextSimulation)
             {
-                _field.ObserveViewport(_camera, Pilot.linearVelocity, _ship.linearVelocity);
+                _field.ObserveViewport(_camera, Pilot.linearVelocity, _ship.linearVelocity,
+                    _shipAcceleration, _port.RecoveryBay, ReceiverOnline);
                 _field.SetSimulationOrigin(Pilot.position, _ship.position);
                 _effects.UpdateDropInterest(_camera, Pilot.position, _ship.position, _field.SectorRadius);
                 _nextSimulation = Time.time + 0.15f;

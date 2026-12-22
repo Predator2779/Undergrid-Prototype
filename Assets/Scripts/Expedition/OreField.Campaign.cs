@@ -10,9 +10,7 @@ namespace Undergrid.Expedition
 
         internal Asteroid CampaignBody(int site)
         {
-            foreach (Asteroid body in _bodies)
-                if (body.CampaignSite == site) return body;
-            return null;
+            return _sites.TryGetValue(site, out var body) ? body : null;
         }
 
         /// <summary>Создаёт сюжетную цель вне занятых областей. Содержимое доступно при любом профиле руд.</summary>
@@ -97,8 +95,9 @@ namespace Undergrid.Expedition
             }
         }
 
-        private static void NameCampaignBody(Asteroid body)
+        private void NameCampaignBody(Asteroid body)
         {
+            if (body.CampaignSite != 0) _sites[body.CampaignSite] = body;
             if (body.CampaignSite == RepairSite) body.DisplayName = "Ремонтная жила";
             else if (body.CampaignSite == CrystalSite) body.DisplayName = "Кристаллоид разведки";
             else if (body.CampaignSite == SignalSite) body.DisplayName = "Неизвестный объект";

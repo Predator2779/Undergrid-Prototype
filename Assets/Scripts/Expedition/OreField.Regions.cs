@@ -392,8 +392,8 @@ namespace Undergrid.Expedition
         {
             foreach (var existing in _landmarks)
                 if (Overlaps(candidate, extent, existing.point, existing.extent, 1f)) return false;
-            foreach (Asteroid body in _bodies)
-                if (body.CampaignSite != 0 && Overlaps(candidate, extent, PositionOf(body), body.RenderRadius, 2f)) return false;
+            foreach (Asteroid body in _sites.Values)
+                if (Overlaps(candidate, extent, PositionOf(body), body.RenderRadius, 2f)) return false;
             foreach (var existing in placements)
                 if (Overlaps(candidate, extent, existing.point, existing.extent, 0.45f)) return false;
             return true;
