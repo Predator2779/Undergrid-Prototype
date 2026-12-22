@@ -51,6 +51,57 @@ namespace Undergrid.Expedition.Tests
         }
 
         [UnityTest]
+        public IEnumerator SlowSupportKeepsCcdLocalUntilFastImpact()
+        {
+            yield return new EnterPlayMode();
+            var scene = SceneManager.CreateScene("CCD group", new CreateSceneParameters(LocalPhysicsMode.Physics2D));
+            var root = new GameObject("Field");
+            root.SetActive(false);
+            SceneManager.MoveGameObjectToScene(root, scene);
+            try
+            {
+                var fieldType = Find("OreField");
+                var field = root.AddComponent(fieldType);
+                var world = fieldType.GetField("_world", Members);
+                world.SetValue(field, world.FieldType.GetMethod("Defaults", BindingFlags.Static | BindingFlags.NonPublic)
+                    .Invoke(null, null));
+                var simulation = (IList)fieldType.GetField("_simulation", Members).GetValue(field);
+                var bodies = new Rigidbody2D[3];
+                for (int i = 0; i < bodies.Length; i++)
+                {
+                    var obj = new GameObject($"Rock {i}");
+                    SceneManager.MoveGameObjectToScene(obj, scene);
+                    var rock = obj.AddComponent(Find("Asteroid"));
+                    var layout = rock.GetType().GetProperty("Layout", Members);
+                    layout.SetValue(rock, Activator.CreateInstance(layout.PropertyType, Members, null,
+                        new object[] { 0.4f, 0, 0f, 0f, 0f }, null));
+                    bodies[i] = obj.GetComponent<Rigidbody2D>();
+                    bodies[i].position = Vector2.right * (i * 1.5f);
+                    obj.AddComponent<CircleCollider2D>().radius = 0.75f;
+                    simulation.Add(rock);
+                }
+                Physics2D.SyncTransforms();
+                fieldType.GetMethod("ProtectFlightContacts", Members).Invoke(field, new object[] { null, bodies[0] });
+                var refresh = fieldType.GetMethod("RefreshCollisionModes", Members);
+                refresh.Invoke(field, null);
+                Assert.AreEqual(CollisionDetectionMode2D.Continuous, bodies[0].collisionDetectionMode);
+                Assert.AreEqual(CollisionDetectionMode2D.Discrete, bodies[1].collisionDetectionMode);
+                Assert.AreEqual(CollisionDetectionMode2D.Discrete, bodies[2].collisionDetectionMode);
+
+                // Удар по дальнему концу цепи должен вернуть CCD всем возможным получателям импульса.
+                bodies[2].linearVelocity = Vector2.left * 18;
+                refresh.Invoke(field, null);
+                foreach (var body in bodies)
+                    Assert.AreEqual(CollisionDetectionMode2D.Continuous, body.collisionDetectionMode);
+                bodies[2].linearVelocity = Vector2.zero;
+                refresh.Invoke(field, null);
+                Assert.AreEqual(CollisionDetectionMode2D.Discrete, bodies[1].collisionDetectionMode);
+            }
+            finally { SceneManager.UnloadSceneAsync(scene); }
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
         public IEnumerator ColliderRestoresExactPathWithoutChangingMomentum()
         {
             yield return new EnterPlayMode();
