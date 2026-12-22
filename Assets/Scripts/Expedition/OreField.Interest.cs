@@ -17,6 +17,8 @@ namespace Undergrid.Expedition
         private float _observerLead, _carrierLead;
         private readonly List<(Asteroid rock, float distance, bool immediate)> _detailsNeeded = new();
 
+        private readonly List<(Asteroid rock, Vector2 center, float radius, Vector2 velocity)> _collisionNeighbors = new();
+
         internal void ObserveViewport(Camera view, Vector2 velocity, Vector2 carrierVelocity)
         {
             _viewCenter = view.transform.position;
@@ -25,6 +27,37 @@ namespace Undergrid.Expedition
             _viewHalfSize = new Vector2(view.orthographicSize * view.aspect, view.orthographicSize);
             _observerLead = velocity.magnitude * 0.28f;
             _carrierLead = carrierVelocity.magnitude * 0.28f;
+        }
+
+        // Вне зоны корабля спящие тела летят по прямой. Пробуждаем их до входа
+        // в контур соседней глыбы, иначе Box2D получает глубокое пересечение за один шаг.
+        private void CollectCollisionNeighbors(float now)
+        {
+            _collisionNeighbors.Clear();
+            if (!_world.Streamed) return;
+            foreach (Asteroid rock in _bodies)
+            {
+                float radius = rock.RenderRadius;
+                if (radius > LargeBodyRadius || radius < (CollisionMargin - ImmediateRange) * 0.5f) continue;
+                Vector2 center = PositionOf(rock, now);
+                if ((center - _observer).sqrMagnitude > Square(radius + CollisionMargin + _observerLead) &&
+                    (center - _carrier).sqrMagnitude > Square(radius + CollisionMargin + _carrierLead)) continue;
+                _collisionNeighbors.Add((rock, center, radius, rock.DriftVelocity));
+            }
+        }
+
+        private bool ApproachesNeighbor(Asteroid body, Vector2 center, float radius)
+        {
+            if (_collisionNeighbors.Count == 0 || radius > LargeBodyRadius) return false;
+            Vector2 velocity = body.DriftVelocity;
+            foreach (var neighbor in _collisionNeighbors)
+            {
+                if (body == neighbor.rock) continue;
+                // Два периода обновления интереса с запасом на один кадр.
+                float reach = radius + neighbor.radius + 1f + (velocity - neighbor.velocity).magnitude * 0.36f;
+                if ((center - neighbor.center).sqrMagnitude <= Square(reach)) return true;
+            }
+            return false;
         }
 
         private void RefreshInterest()
@@ -37,6 +70,7 @@ namespace Undergrid.Expedition
             float now = Time.time;
             float viewportMargin = ViewMargin + _observerLead;
             bool useViewport = _viewHalfSize.x > 0 && (_viewCenter - _observer).sqrMagnitude <= 50f * 50f;
+            CollectCollisionNeighbors(now);
             _simulation.Clear();
             _detailsNeeded.Clear();
             int packed = 0;
@@ -51,7 +85,8 @@ namespace Undergrid.Expedition
                 float observerDistance = (center - _observer).sqrMagnitude;
                 float carrierDistance = (center - _carrier).sqrMagnitude;
                 bool inView = useViewport && InViewport(center, radius, viewportMargin);
-                bool near = observerDistance < Square(radius + CollisionMargin + _observerLead) ||
+                bool approaching = ApproachesNeighbor(body, center, radius);
+                bool near = approaching || observerDistance < Square(radius + CollisionMargin + _observerLead) ||
                     carrierDistance < Square(radius + CollisionMargin + _carrierLead) || inView;
 
                 float clearance = Mathf.Sqrt(Mathf.Min(observerDistance, carrierDistance)) - radius;
@@ -68,7 +103,7 @@ namespace Undergrid.Expedition
                     body.Reading = null;
                     body.ForgetLiveCells();
                 }
-                if (!near || preload && body.PackedGeology != null && clearance > ImmediateRange)
+                if (!near || !approaching && preload && body.PackedGeology != null && clearance > ImmediateRange)
                 {
                     body.SetFieldActive(false);
                     float keep = radius > LargeBodyRadius ? LargeDetailKeepSeconds : DetailKeepSeconds;
@@ -84,7 +119,7 @@ namespace Undergrid.Expedition
                     continue;
                 }
 
-                bool immediate = observerDistance < Square(radius + ImmediateRange + _observerLead) ||
+                bool immediate = approaching || observerDistance < Square(radius + ImmediateRange + _observerLead) ||
                     carrierDistance < Square(radius + ImmediateRange + _carrierLead);
                 if (body.Geometry == null && (!immediate || radius > LargeBodyRadius))
                 {
