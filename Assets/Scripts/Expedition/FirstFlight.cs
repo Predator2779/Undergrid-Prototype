@@ -217,6 +217,7 @@ namespace Undergrid.Expedition
 
         private void Update()
         {
+            AdvanceRecoverySave(false);
             if (!_running) return;
             if (_music) _music.volume = RunMenu.Music;
             if (Time.time >= _nextSimulation)
@@ -876,6 +877,7 @@ namespace Undergrid.Expedition
 
         private void OnDisable()
         {
+            AdvanceRecoverySave(true);
 #if UNITY_WEBGL && !UNITY_EDITOR
             Time.maximumDeltaTime = _previousMaximumDeltaTime;
 #endif

@@ -206,37 +206,67 @@ namespace Undergrid.Expedition
             }
         }
 
-        /// <summary>Записывает совместимое с v9 сохранение, сериализуя геологию по одному телу.</summary>
-        /// <param name="snapshot">Состояние рейса, снятое в том же кадре, что и геология.</param>
-        /// <param name="bodies">Тела в порядке индексов опоры и троса.</param>
-        /// <returns>Успешно ли заменён готовый файл сохранения.</returns>
-        internal static bool Write(SnapshotHeader snapshot, List<Body> bodies)
+        /// <summary>Пишет снимок v9 порциями. Файл заменяется только после завершения gzip.</summary>
+        internal sealed class PendingSave : IDisposable
         {
-            string temporary = PathName + ".tmp";
-            try
+            private readonly IEnumerator<object> _steps;
+            internal bool Succeeded { get; private set; }
+
+            internal PendingSave(SnapshotHeader snapshot, List<Body> bodies)
             {
-                using (var file = File.Create(temporary))
-                using (var stream = new GZipStream(file, System.IO.Compression.CompressionLevel.Fastest))
+                _steps = WriteSteps(snapshot, bodies);
+            }
+
+            // При ручном сохранении и выходе завершаем запись до возврата вызывающему коду.
+            internal bool Advance(bool finish)
+            {
+                double deadline = Time.realtimeSinceStartupAsDouble + 0.003;
+                try
+                {
+                    while (_steps.MoveNext())
+                        if (!finish && Time.realtimeSinceStartupAsDouble >= deadline) return false;
+                    Succeeded = true;
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException)
+                {
+                    Debug.LogWarning($"Не удалось сохранить Undergrid: {exception.Message}");
+                }
+                Dispose();
+                return true;
+            }
+
+            public void Dispose() => _steps.Dispose();
+
+            private static IEnumerator<object> WriteSteps(SnapshotHeader snapshot, List<Body> bodies)
+            {
+                // До публикации не трогаем виртуальную ФС WebGL и не запускаем синхронизацию
+                // IndexedDB для каждой порции. Снимок сохраняет порядок индексов опоры и троса.
+                using var compressed = new MemoryStream();
+                using (var stream = new GZipStream(compressed, System.IO.Compression.CompressionLevel.Fastest, true))
                 using (var writer = new StreamWriter(stream))
                 {
                     string header = JsonUtility.ToJson(snapshot);
                     writer.Write(header.AsSpan(0, header.Length - 1));
                     writer.Write(",\"bodies\":[");
+                    yield return null;
+                    const int chunkSize = 8192;
                     for (int i = 0; i < bodies.Count; i++)
                     {
                         if (i != 0) writer.Write(',');
-                        writer.Write(JsonUtility.ToJson(bodies[i]));
+                        string json = JsonUtility.ToJson(bodies[i]);
+                        for (int offset = 0; offset < json.Length; offset += chunkSize)
+                        {
+                            writer.Write(json.AsSpan(offset, Math.Min(chunkSize, json.Length - offset)));
+                            yield return null;
+                        }
                     }
                     writer.Write("]}");
                 }
+                yield return null;
+                string temporary = PathName + ".tmp";
+                using (var file = File.Create(temporary)) compressed.WriteTo(file);
                 if (File.Exists(PathName)) File.Replace(temporary, PathName, null);
                 else File.Move(temporary, PathName);
-                return true;
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException)
-            {
-                Debug.LogWarning($"Не удалось сохранить Undergrid: {exception.Message}");
-                return false;
             }
         }
     }

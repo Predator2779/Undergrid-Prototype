@@ -42,7 +42,18 @@ namespace Undergrid.Expedition
             if (_running) SaveRun();
         }
 
-        private bool SaveRun()
+        private RunArchive.PendingSave _recoverySave;
+
+        private bool SaveRun() => SaveSnapshot(false);
+
+        private void AdvanceRecoverySave(bool finish)
+        {
+            if (_recoverySave == null || !_recoverySave.Advance(finish)) return;
+            if (!_recoverySave.Succeeded) Notify("Сохранение недоступно");
+            _recoverySave = null;
+        }
+
+        private bool SaveSnapshot(bool incremental)
         {
 #if UNDERGRID_PHASE_TIMINGS && UNITY_WEBGL && !UNITY_EDITOR
             using var timing = ExpeditionPhaseTimings.Measure(ExpeditionPhaseTimings.Phase.Save);
@@ -50,6 +61,9 @@ namespace Undergrid.Expedition
             using var profile = ExpeditionProfiler.Save.Auto();
 #endif
             if (!_running) return false;
+            // Более новый снимок заменяет незавершённый до повторного использования PackedGeology.
+            _recoverySave?.Dispose();
+            _recoverySave = null;
             var stacks = new List<RunArchive.Stack>();
             foreach (Sortie.Place place in Enum.GetValues(typeof(Sortie.Place)))
             foreach (var stack in Cargo.Items(place))
@@ -61,7 +75,7 @@ namespace Undergrid.Expedition
             Rigidbody2D support = _parking.IsParked ? _parking.Support : null;
             int asteroid = support && support.TryGetComponent(out Asteroid rock) ? _field.IndexOf(rock) : -1;
             var bodies = _field.CaptureBodies();
-            return RunArchive.Write(new RunArchive.SnapshotHeader
+            var snapshot = new RunArchive.SnapshotHeader
             {
                 options = RunArchive.Options ?? RunArchive.WorldOptions.Defaults(),
                 exploredTiles = _field.CaptureRegions(), regionProgress = _field.CaptureRegionProgress(),
@@ -85,7 +99,16 @@ namespace Undergrid.Expedition
                 shipPosition = _ship.position, shipAngle = _ship.rotation, shipVelocity = _ship.linearVelocity,
                 shipFlip = _shipSprite.flipX, minerPosition = _miner.position, minerAngle = _miner.rotation,
                 minerVelocity = _miner.linearVelocity
-            }, bodies);
+            };
+
+            var save = new RunArchive.PendingSave(snapshot, bodies);
+            if (incremental)
+            {
+                _recoverySave = save;
+                return true;
+            }
+            save.Advance(true);
+            return save.Succeeded;
         }
 
         private void RestoreRun(RunArchive.Snapshot saved)

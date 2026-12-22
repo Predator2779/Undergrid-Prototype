@@ -48,7 +48,11 @@ namespace Undergrid.Expedition
             _camera.transform.position = new Vector3(_ship.position.x, _ship.position.y, -10);
             _cameraAngle = _ship.rotation;
             Notify("Аварийный возврат. Груз ранца и трюма потерян");
+#if UNITY_WEBGL && !UNITY_EDITOR
+            SaveSnapshot(true);
+#else
             SaveRun();
+#endif
         }
 
         private void ReceiveLooseCargo()
