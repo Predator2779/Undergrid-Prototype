@@ -175,6 +175,7 @@ namespace Undergrid.Expedition
                 body.Geometry.UpdateWindow(body.transform.InverseTransformPoint(_observer),
                     body.transform.InverseTransformPoint(_carrier), range);
             }
+            ChooseContactContour(body, center);
             body.Geometry.SetVisible(visible);
             body.SetImageOnly(!body.KeepPhysics);
             if (!body.ImageOnly) _simulation.Add(body);

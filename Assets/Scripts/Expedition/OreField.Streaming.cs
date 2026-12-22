@@ -220,7 +220,12 @@ namespace Undergrid.Expedition
 
         internal void RequireSurface(Asteroid rock)
         {
-            if (!rock || rock.Geometry != null) return;
+            if (!rock) return;
+            if (rock.Geometry != null)
+            {
+                rock.Geometry.SetContourDetail(rock, true);
+                return;
+            }
             Track(rock);
             rock.KeepPhysics = true;
             var work = Schedule(rock, StreamTask.Prepare, StreamPriority.Contact);

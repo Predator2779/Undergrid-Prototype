@@ -291,6 +291,8 @@ namespace Undergrid.Expedition
 
             UploadSections();
             _collider ??= _root.AddComponent<PolygonCollider2D>();
+            _reduced = null;
+            _checkedOutline = Reduced = false;
             UpdateOutlines(edges, layout, _collider);
             exposed.Clear();
         }

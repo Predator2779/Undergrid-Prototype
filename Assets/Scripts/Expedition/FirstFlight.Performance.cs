@@ -9,7 +9,7 @@ namespace Undergrid.Expedition
     {
         private int _performanceFixedSteps;
         private readonly System.Collections.Generic.List<ContactPoint2D> _contacts = new();
-        private int _visibleCount, _continuousCount, _contactCount, _collections;
+        private int _visibleCount, _continuousCount, _contactCount, _collections, _reducedCount, _shapeCount;
         private long _managed;
         private Unity.Profiling.ProfilerRecorder _physicsCost, _allocations;
         private bool _startedRecorders;
@@ -25,7 +25,7 @@ namespace Undergrid.Expedition
             if (Time.frameCount % 30 != 0) return;
             _managed = System.GC.GetTotalMemory(false);
             _collections = System.GC.CollectionCount(0);
-            _visibleCount = _continuousCount = _contactCount = 0;
+            _visibleCount = _continuousCount = _contactCount = _reducedCount = _shapeCount = 0;
             var bodies = _field.Bodies;
             for (int i = 0; i < bodies.Count; i++)
             {
@@ -35,6 +35,9 @@ namespace Undergrid.Expedition
                 if (!rock.Body.simulated) continue;
                 if (rock.Body.collisionDetectionMode == CollisionDetectionMode2D.Continuous) _continuousCount++;
                 _contactCount += rock.Body.GetContacts(_contacts);
+                if (rock.Geometry == null) continue;
+                if (rock.Geometry.Reduced) _reducedCount++;
+                _shapeCount += rock.Geometry.ShapeCount;
             }
         }
 
@@ -50,7 +53,7 @@ namespace Undergrid.Expedition
             int boost, int parked, float sectorRadius, double streamMs, double stepMs, double immediateMs,
             int queueSize, int ageFrames, int searches, double indexedMs, double scanMs, int misses,
             int examined, int candidates, int live, int visible, int ccd, int contacts, int poolHits,
-            double managed, int collections, double physicsNs, double allocBytes);
+            double managed, int collections, double physicsNs, double allocBytes, int reduced, int shapes);
 
         private void ReportPerformanceFrame()
         {
@@ -65,7 +68,7 @@ namespace Undergrid.Expedition
                 _field.ScanMs, _field.Misses, _field.Examined, _field.Candidates,
                 _field.Bodies.Count, _visibleCount, _continuousCount, _contactCount, _field.Surfaces.Hits,
                 _managed, _collections, _physicsCost.Valid && _physicsCost.Count > 0 ? _physicsCost.LastValue : -1,
-                _allocations.Valid && _allocations.Count > 0 ? _allocations.LastValue : -1);
+                _allocations.Valid && _allocations.Count > 0 ? _allocations.LastValue : -1, _reducedCount, _shapeCount);
             _performanceFixedSteps = 0;
 #if UNDERGRID_PHASE_TIMINGS
             ReportPhaseTimings();

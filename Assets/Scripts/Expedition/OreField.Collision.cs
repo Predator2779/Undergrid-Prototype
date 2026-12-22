@@ -11,7 +11,7 @@ namespace Undergrid.Expedition
             internal Vector2 Center, Velocity, Acceleration;
             internal float Radius, Pitch, RimTravel;
             internal int Parent;
-            internal bool WasContinuous, NeedsContinuous;
+            internal bool WasContinuous, Protected, FastGroup;
         }
 
         private Rigidbody2D _collisionTow;
@@ -35,13 +35,18 @@ namespace Undergrid.Expedition
             if (_collisionTow != tow)
             {
                 _collisionTow = tow;
-                if (tow) tow.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
+                if (tow) ProtectBody(tow);
             }
 
             if (_collisionSupport == support) return;
             _collisionSupport = support;
-            if (support && support.TryGetComponent<Asteroid>(out _))
-                support.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
+            if (support && support.TryGetComponent<Asteroid>(out _)) ProtectBody(support);
+        }
+
+        private static void ProtectBody(Rigidbody2D body)
+        {
+            if (body.TryGetComponent<Asteroid>(out var rock)) rock.Geometry?.SetContourDetail(rock, true);
+            body.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
         }
 
         /// <summary>Обновляет режимы столкновения по возможным контактам на следующем шаге Physics2D.</summary>
@@ -93,7 +98,8 @@ namespace Undergrid.Expedition
             for (int i = 0; i < _simulation.Count; i++)
             {
                 CollisionMotion motion = _collisionMotions[i];
-                CollisionDetectionMode2D next = _collisionMotions[CollisionRoot(i)].NeedsContinuous
+                // Постоянная защита опоры не превращает всю медленную группу в CCD.
+                CollisionDetectionMode2D next = motion.Protected || _collisionMotions[CollisionRoot(i)].FastGroup
                     ? CollisionDetectionMode2D.Continuous : CollisionDetectionMode2D.Discrete;
                 if (motion.Body.collisionDetectionMode != next) motion.Body.collisionDetectionMode = next;
             }
@@ -124,7 +130,7 @@ namespace Undergrid.Expedition
                 Velocity = body.linearVelocity, Acceleration = body.totalForce / body.mass,
                 RimTravel = rimSpeed * radius * step, Parent = _collisionMotions.Count,
                 WasContinuous = body.collisionDetectionMode == CollisionDetectionMode2D.Continuous,
-                NeedsContinuous = protect
+                Protected = protect
             });
         }
 
@@ -140,7 +146,7 @@ namespace Undergrid.Expedition
             second = CollisionRoot(second);
             CollisionMotion root = _collisionMotions[first];
             CollisionMotion neighbor = _collisionMotions[second];
-            root.NeedsContinuous |= fast || neighbor.NeedsContinuous;
+            root.FastGroup |= fast || neighbor.FastGroup;
             if (first != second)
             {
                 neighbor.Parent = first;
